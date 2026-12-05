@@ -32,8 +32,9 @@ function PrivacyNotice() {
         <Section title="What this page holds">
           The income, debts, dependants, deposit and state you enter stay in this browser so the estimate can update.
           They are not sent with the booking. Before the calendar opens, we text a one-time code to the mobile you
-          enter, using Twilio, to check that number can receive texts. We don’t keep the code. When you book, Calendly
-          asks for your name, mobile and email and sends that booking, with the time you pick, to you and to Simpli
+          enter, using Twilio, to check that number can receive texts. We don’t keep the code. After that check, we
+          pass the same mobile into the Calendly booking form so the invite uses the number you verified. Calendly
+          still asks for your name and email, and sends that booking, with the time you pick, to you and to Simpli
           Finance.
         </Section>
 

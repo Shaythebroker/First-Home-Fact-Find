@@ -69,13 +69,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     return (
       <div>
         <p className="text-sm leading-relaxed text-muted">
-          Mobile checked. Calendly will ask for your name, mobile and email. The calculator figures stay in this
-          browser.{" "}
+          Mobile checked. We’ll pass that number into the calendar invite; Calendly will still ask for your name and
+          email. The calculator figures stay in this browser.{" "}
           <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
             Privacy notice
           </Link>
         </p>
-        <CalendlyEmbed onBooked={onBooked} />
+        <CalendlyEmbed mobile={verified} onBooked={onBooked} />
       </div>
     );
   }

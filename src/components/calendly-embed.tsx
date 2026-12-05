@@ -7,6 +7,10 @@ type CalendlyApi = {
   initInlineWidget: (options: {
     url: string;
     parentElement: HTMLElement;
+    prefill?: {
+      phone?: string;
+      customAnswers?: { a1?: string };
+    };
   }) => void;
 };
 
@@ -34,14 +38,18 @@ function loadCalendly(): Promise<void> {
   });
 }
 
-function bookingUrl(): string {
+/** Prefill Calendly with the Twilio-verified mobile (E.164). */
+function bookingUrl(mobile: string): string {
   const url = new URL(EVENT_URL);
   url.searchParams.set("primary_color", "ee3d96");
+  // Standard invitee phone field
+  url.searchParams.set("phone_number", mobile);
+  // Custom question #1 on this event type (if configured as mobile)
+  url.searchParams.set("a1", mobile);
   return url.toString();
 }
 
-/** Booking widget only — verified mobile stays with Twilio and is not passed to Calendly. */
-export function CalendlyEmbed({ onBooked }: { onBooked: () => void }) {
+export function CalendlyEmbed({ mobile, onBooked }: { mobile: string; onBooked: () => void }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const onBookedRef = useRef(onBooked);
   onBookedRef.current = onBooked;
@@ -56,8 +64,12 @@ export function CalendlyEmbed({ onBooked }: { onBooked: () => void }) {
         if (cancelled || !parent || !window.Calendly) return;
         parent.replaceChildren();
         window.Calendly.initInlineWidget({
-          url: bookingUrl(),
+          url: bookingUrl(mobile),
           parentElement: parent,
+          prefill: {
+            phone: mobile,
+            customAnswers: { a1: mobile },
+          },
         });
       })
       .catch(() => {
@@ -69,7 +81,7 @@ export function CalendlyEmbed({ onBooked }: { onBooked: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [mobile]);
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
