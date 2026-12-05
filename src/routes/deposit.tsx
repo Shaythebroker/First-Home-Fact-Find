@@ -61,6 +61,7 @@ function DepositStep() {
             className="step-next step-next-shine mt-8"
             disabled={navigating}
           >
+            <span className="step-next-shine-glint" aria-hidden="true" />
             {navigating ? (
               <DotsLoader label="Loading your price range" />
             ) : (

@@ -876,31 +876,35 @@
     position: relative;
     overflow: hidden;
     isolation: isolate;
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
     box-shadow:
       0 12px 28px rgb(238 61 150 / 32%),
       0 2px 0 rgb(255 255 255 / 22%) inset;
     animation: step-next-glow 2.8s ease-in-out infinite;
   }
 
-  .step-next-shine:not(:disabled)::after {
-    content: "";
+  /* Real element (not ::after) so iOS/Android keep the sheen running on <button>. */
+  .step-next-shine-glint {
     position: absolute;
-    inset: 0;
+    inset: -10% -40%;
     z-index: 0;
     background: linear-gradient(
       110deg,
-      transparent 18%,
-      rgb(255 255 255 / 0%) 32%,
-      rgb(255 255 255 / 55%) 48%,
-      rgb(255 255 255 / 0%) 62%,
-      transparent 78%
+      transparent 30%,
+      rgb(255 255 255 / 0%) 42%,
+      rgb(255 255 255 / 62%) 50%,
+      rgb(255 255 255 / 0%) 58%,
+      transparent 70%
     );
-    transform: translateX(-130%);
-    animation: step-next-sheen 2.6s ease-in-out infinite;
+    -webkit-transform: translate3d(-60%, 0, 0);
+    transform: translate3d(-60%, 0, 0);
+    animation: step-next-sheen 2.4s ease-in-out infinite;
     pointer-events: none;
+    will-change: transform;
   }
 
-  .step-next-shine > * {
+  .step-next-shine > *:not(.step-next-shine-glint) {
     position: relative;
     z-index: 1;
   }
@@ -913,22 +917,28 @@
 
   @keyframes step-next-sheen {
     0%,
-    28% {
-      transform: translateX(-130%);
+    18% {
+      -webkit-transform: translate3d(-60%, 0, 0);
+      transform: translate3d(-60%, 0, 0);
     }
-    58%,
+    55%,
     100% {
-      transform: translateX(130%);
+      -webkit-transform: translate3d(60%, 0, 0);
+      transform: translate3d(60%, 0, 0);
     }
   }
 
   @keyframes step-next-glow {
     0%,
     100% {
-      filter: brightness(1);
+      box-shadow:
+        0 12px 28px rgb(238 61 150 / 28%),
+        0 2px 0 rgb(255 255 255 / 22%) inset;
     }
     50% {
-      filter: brightness(1.06);
+      box-shadow:
+        0 16px 34px rgb(238 61 150 / 42%),
+        0 2px 0 rgb(255 255 255 / 30%) inset;
     }
   }
 
@@ -977,9 +987,11 @@
       animation: none;
     }
 
-    .step-next-shine:not(:disabled)::after {
+    .step-next-shine-glint {
       animation: none;
-      display: none;
+      opacity: 0.35;
+      -webkit-transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0);
     }
   }
 

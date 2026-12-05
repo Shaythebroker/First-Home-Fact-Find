@@ -114,18 +114,30 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
+    let retryTimer: number | undefined;
     void preloadCalendly();
-    void beginBookingVerification().then((result) => {
+
+    async function openChallenge(attempt = 0) {
+      const result = await beginBookingVerification();
       if (cancelled) return;
       if (!result.ok) {
-        setError(result.error);
         setChallengeReady(false);
+        setError(result.error);
+        if (attempt < 2) {
+          retryTimer = window.setTimeout(() => {
+            void openChallenge(attempt + 1);
+          }, 600 * (attempt + 1));
+        }
         return;
       }
+      setError("");
       setChallengeReady(true);
-    });
+    }
+
+    void openChallenge();
     return () => {
       cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
   }, []);
 
@@ -316,7 +328,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           className="step-next"
           disabled={pending !== null || !mobile.trim() || !challengeReady}
         >
-          {pending === "send" ? "Sending…" : "Send code"}
+          {pending === "send" ? "Sending…" : challengeReady ? "Send code" : "Preparing…"}
         </button>
       </form>
     );

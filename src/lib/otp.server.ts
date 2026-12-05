@@ -5,7 +5,6 @@ import { env, isWorkspacePreview } from "@/lib/env.server";
 import { toAustralianMobile } from "@/lib/phone";
 import { assertBookingMutationRequest } from "@/lib/same-site.server";
 
-const CHALLENGE_COOKIE = "__Host-booking-otp";
 const CHALLENGE_TTL_MS = 30 * 60 * 1000;
 /** Slow automated send bursts that mint a challenge then fire SMS immediately. */
 const MIN_CHALLENGE_AGE_MS = 2_500;
@@ -93,10 +92,27 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(left, right);
 }
 
+function requestIsHttps(): boolean {
+  const request = getRequest();
+  const forwarded = request?.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded === "https";
+  try {
+    return Boolean(request?.url && new URL(request.url).protocol === "https:");
+  } catch {
+    return false;
+  }
+}
+
+/** `__Host-` needs HTTPS; fall back on local HTTP preview. */
+function challengeCookieName(): string {
+  return requestIsHttps() ? "__Host-booking-otp" : "booking-otp";
+}
+
 function setChallengeCookie(token: string): void {
-  setCookie(CHALLENGE_COOKIE, token, {
+  const secure = requestIsHttps();
+  setCookie(challengeCookieName(), token, {
     httpOnly: true,
-    secure: true,
+    secure,
     sameSite: "lax",
     path: "/",
     maxAge: Math.floor(CHALLENGE_TTL_MS / 1000),
@@ -157,7 +173,7 @@ async function boundPhoneHash(sql: Sql, challengeId: string): Promise<string | n
 }
 
 function readChallenge(): { id: string; issuedAt: number } | { ok: false; error: string } {
-  const raw = getCookie(CHALLENGE_COOKIE);
+  const raw = getCookie(challengeCookieName()) || getCookie("__Host-booking-otp") || getCookie("booking-otp");
   if (!raw) return { ok: false, error: PUBLIC_SESSION };
   const parts = raw.split(".");
   if (parts.length !== 3) return { ok: false, error: PUBLIC_SESSION };
