@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { CalendlyEmbed } from "@/components/calendly-embed";
 import { checkMobileCode, sendMobileCode } from "@/lib/otp";
@@ -19,6 +19,8 @@ export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
   (field instanceof HTMLElement ? field : next).scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+const RESEND_COOLDOWN_SEC = 60;
+
 export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   const [mobile, setMobile] = useState("");
   const [code, setCode] = useState("");
@@ -26,9 +28,17 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   const [codeSent, setCodeSent] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = window.setTimeout(() => setResendIn((seconds) => Math.max(0, seconds - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendIn]);
 
   async function sendCode(event?: FormEvent) {
     event?.preventDefault();
+    if (codeSent && resendIn > 0) return;
     setPending(true);
     setError("");
     const result = await sendMobileCode({ data: { mobile } });
@@ -38,6 +48,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
       return;
     }
     setCodeSent(true);
+    setResendIn(RESEND_COOLDOWN_SEC);
   }
 
   async function verifyCode(event: FormEvent) {
@@ -99,8 +110,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
             onChange={(event) => setCode(event.target.value)}
             className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
           />
-          <button type="button" onClick={() => sendCode()} className="mt-2 text-sm font-semibold underline">
-            Send another code
+          <button
+            type="button"
+            onClick={() => sendCode()}
+            disabled={pending || resendIn > 0}
+            className="mt-2 text-sm font-semibold underline disabled:no-underline disabled:opacity-60"
+          >
+            {resendIn > 0 ? `Send another code in ${resendIn}s` : "Send another code"}
           </button>
         </div>
       ) : null}
