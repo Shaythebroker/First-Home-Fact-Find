@@ -655,10 +655,31 @@
       box-shadow 0.22s ease;
   }
 
-  .step-next:hover {
+  .step-next:hover:not(:disabled) {
     background-position: 100% 50%;
     transform: translateY(-2px);
     box-shadow: 0 10px 22px rgb(238 61 150 / 28%);
+  }
+
+  .step-next:disabled {
+    cursor: not-allowed;
+    background-image: none;
+    background-color: #d4d0cc;
+    color: #8a8580;
+    box-shadow: none;
+    transform: none;
+    opacity: 1;
+  }
+
+  .step-next-secondary:not(:disabled) {
+    background-image: none;
+    background-color: var(--color-ink);
+  }
+
+  .step-next-secondary:hover:not(:disabled) {
+    background-image: none;
+    background-color: #2a2a2a;
+    box-shadow: 0 8px 18px rgb(26 26 26 / 18%);
   }
 
   .step-next svg {

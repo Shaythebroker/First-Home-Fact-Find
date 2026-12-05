@@ -159,13 +159,14 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           : "Didn’t get it? You can send another code now."}
       </p>
       <button type="submit" className="step-next" disabled={pending !== null || !code.trim()}>
-        {pending === "check" ? "Checking…" : "Check code"}
+        {pending === "check" ? "Checking…" : "Next"}
       </button>
       <button
         type="button"
         onClick={() => sendCode()}
         disabled={pending !== null || resendIn > 0}
-        className="step-next"
+        aria-disabled={pending !== null || resendIn > 0}
+        className="step-next step-next-secondary"
       >
         {pending === "send"
           ? "Sending…"
