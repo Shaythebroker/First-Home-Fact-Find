@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { preloadCalendly } from "@/components/calendly-embed";
 import { QuestionFrame } from "@/components/question-frame";
 import { ReviewDialog } from "@/components/review-dialog";
 import { calculate, capacityBand, formatAud, parseAmount } from "@/lib/capacity";
@@ -9,6 +10,18 @@ import { STATES, priceAtFivePercent, priceBreakdown, schemeCap, type StateCode }
 export const Route = createFileRoute("/result")({
   head: () => ({
     meta: [{ title: "You Could Buy a Home" }],
+    links: [
+      { rel: "preconnect", href: "https://assets.calendly.com", crossOrigin: "anonymous" },
+      { rel: "preconnect", href: "https://calendly.com", crossOrigin: "anonymous" },
+      { rel: "dns-prefetch", href: "https://assets.calendly.com" },
+      { rel: "dns-prefetch", href: "https://calendly.com" },
+      {
+        rel: "preload",
+        as: "script",
+        href: "https://assets.calendly.com/assets/external/widget.js",
+        crossOrigin: "anonymous",
+      },
+    ],
   }),
   component: ResultStep,
 });
@@ -63,6 +76,18 @@ function ResultStep() {
     setDeposit(parseAmount(saved.deposit));
     setState(saved.state);
     setSchemeFive(saved.schemeFive);
+  }, []);
+
+  useEffect(() => {
+    const warm = () => {
+      void preloadCalendly();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warm, { timeout: 1500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(warm, 400);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const figures = useMemo(() => {

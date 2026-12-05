@@ -653,6 +653,56 @@
     height: 100%;
   }
 
+  .calendly-frame-pending {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .calendly-frame-loading {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--color-line);
+    background:
+      linear-gradient(180deg, #fff 0%, #f7f7f9 100%),
+      radial-gradient(120% 80% at 50% 0%, rgb(238 61 150 / 8%), transparent 55%);
+  }
+
+  .calendly-loading-copy {
+    display: grid;
+    justify-items: center;
+    gap: 0.15rem;
+    padding: 1.5rem;
+    text-align: center;
+  }
+
+  .calendly-loading-pulse {
+    width: 2.25rem;
+    height: 2.25rem;
+    margin-bottom: 0.85rem;
+    border-radius: 999px;
+    border: 2px solid rgb(238 61 150 / 25%);
+    border-top-color: #ee3d96;
+    animation: calendly-spin 0.8s linear infinite;
+  }
+
+  @keyframes calendly-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .calendly-loading-pulse {
+      animation: none;
+      border-top-color: rgb(238 61 150 / 25%);
+      background: #ee3d96;
+    }
+  }
+
   .review-close {
     position: absolute;
     top: 0.7rem;

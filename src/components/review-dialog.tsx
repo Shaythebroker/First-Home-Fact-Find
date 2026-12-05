@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { preloadCalendly } from "@/components/calendly-embed";
 import { ReviewForm } from "@/components/review-form";
 
 export function ReviewDialog({ onClose }: { onClose: () => void }) {
@@ -9,6 +10,7 @@ export function ReviewDialog({ onClose }: { onClose: () => void }) {
   closeRef.current = onClose;
 
   useEffect(() => {
+    void preloadCalendly();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function onKey(event: KeyboardEvent) {

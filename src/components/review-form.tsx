@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { CalendlyEmbed } from "@/components/calendly-embed";
+import { CalendlyEmbed, CalendlyWarmup, preloadCalendly } from "@/components/calendly-embed";
+import { OTP_LENGTH, OtpInput } from "@/components/otp-input";
 import { beginBookingVerification, checkMobileCode, sendMobileCode } from "@/lib/otp";
 
 export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
@@ -21,8 +22,6 @@ export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
 
 const RESEND_COOLDOWN_SEC = 60;
 const MFA_STORAGE_KEY = "simpli-booking-mfa-v1";
-/** Twilio Verify default length — used to auto-submit keyboard / paste autofill. */
-const OTP_AUTO_SUBMIT_LEN = 6;
 
 type SavedMfa = {
   mobile: string;
@@ -115,6 +114,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
+    void preloadCalendly();
     void beginBookingVerification().then((result) => {
       if (cancelled) return;
       if (!result.ok) {
@@ -234,9 +234,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   }
 
   function onCodeChange(value: string) {
-    const cleaned = digitsOnly(value).slice(0, 8);
+    setCode(digitsOnly(value).slice(0, OTP_LENGTH));
+  }
+
+  function onCodeComplete(value: string) {
+    const cleaned = digitsOnly(value).slice(0, OTP_LENGTH);
     setCode(cleaned);
-    if (cleaned.length >= OTP_AUTO_SUBMIT_LEN) {
+    if (cleaned.length >= OTP_LENGTH) {
       void submitCode(cleaned);
     }
   }
@@ -284,6 +288,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   if (!codeSent) {
     return (
       <form className="grid gap-4" onSubmit={sendCode} noValidate>
+        <CalendlyWarmup />
         <div>
           <label htmlFor="verify-mobile" className="text-sm font-medium">
             Mobile
@@ -319,6 +324,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
 
   return (
     <form className="grid gap-4" onSubmit={verifyCode} autoComplete="on" noValidate>
+      <CalendlyWarmup />
       <div>
         <label htmlFor="verify-mobile-locked" className="text-sm font-medium">
           Mobile
@@ -338,24 +344,17 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
         <label htmlFor="verify-code" className="text-sm font-medium">
           Code from the text
         </label>
-        <input
-          ref={codeInputRef}
-          id="verify-code"
-          name="one-time-code"
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="one-time-code"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint="done"
-          maxLength={8}
-          placeholder="Enter the code we text you"
-          value={code}
-          onChange={(event) => onCodeChange(event.target.value)}
-          className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
-        />
+        <div className="mt-2">
+          <OtpInput
+            ref={codeInputRef}
+            id="verify-code"
+            value={code}
+            onChange={onCodeChange}
+            onComplete={onCodeComplete}
+            disabled={pending !== null}
+            aria-label="Six-digit code from the text"
+          />
+        </div>
       </div>
       {error ? <p className="text-sm text-negative">{error}</p> : null}
       <p className="text-sm leading-relaxed text-muted" aria-live="polite">
