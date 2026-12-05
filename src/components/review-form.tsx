@@ -1,0 +1,120 @@
+import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { Link } from "@tanstack/react-router";
+import { CalendlyEmbed } from "@/components/calendly-embed";
+import { checkMobileCode, sendMobileCode } from "@/lib/otp";
+
+export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
+  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+  if (target instanceof HTMLInputElement && target.type === "submit") return;
+  const fields = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>("input:not([type=hidden]), textarea, button[type=submit]"),
+  ];
+  const next = fields[fields.indexOf(target) + 1];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+  const field = next.closest("[data-field]");
+  (field instanceof HTMLElement ? field : next).scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+export function ReviewForm({ onBooked }: { onBooked: () => void }) {
+  const [mobile, setMobile] = useState("");
+  const [code, setCode] = useState("");
+  const [verified, setVerified] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function sendCode(event?: FormEvent) {
+    event?.preventDefault();
+    setPending(true);
+    setError("");
+    const result = await sendMobileCode({ data: { mobile } });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setCodeSent(true);
+  }
+
+  async function verifyCode(event: FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError("");
+    const result = await checkMobileCode({ data: { mobile, code } });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setVerified(result.mobile);
+  }
+
+  if (verified) {
+    return (
+      <div>
+        <p className="text-sm leading-relaxed text-muted">
+          Mobile checked. Calendly will ask for your name, mobile and email. The calculator figures stay in this
+          browser.{" "}
+          <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
+            Privacy notice
+          </Link>
+        </p>
+        <CalendlyEmbed mobile={verified} onBooked={onBooked} />
+      </div>
+    );
+  }
+
+  return (
+    <form className="grid gap-4" onSubmit={codeSent ? verifyCode : sendCode} noValidate>
+      <div>
+        <label htmlFor="verify-mobile" className="text-sm font-medium">
+          Mobile
+        </label>
+        <input
+          id="verify-mobile"
+          inputMode="tel"
+          autoComplete="tel"
+          placeholder="0412 345 678"
+          value={mobile}
+          disabled={codeSent}
+          onChange={(event) => setMobile(event.target.value)}
+          className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy disabled:opacity-70"
+        />
+      </div>
+      {codeSent ? (
+        <div>
+          <label htmlFor="verify-code" className="text-sm font-medium">
+            Code from the text
+          </label>
+          <input
+            id="verify-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={8}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
+          />
+          <button type="button" onClick={() => sendCode()} className="mt-2 text-sm font-semibold underline">
+            Send another code
+          </button>
+        </div>
+      ) : null}
+      {error ? <p className="text-sm text-negative">{error}</p> : null}
+      <p className="text-sm leading-relaxed text-muted">
+        We’ll text a code to check this mobile before the calendar opens. Booking does not add you to a marketing
+        list.{" "}
+        <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
+          Privacy notice
+        </Link>
+      </p>
+      <button type="submit" className="step-next" disabled={pending}>
+        {pending ? "Sending…" : codeSent ? "Check code" : "Send code"}
+      </button>
+    </form>
+  );
+}
