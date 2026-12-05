@@ -55,7 +55,12 @@ function DepositStep() {
               {error}
             </p>
           ) : null}
-          <button type="button" onClick={continueNext} className="step-next mt-8" disabled={navigating}>
+          <button
+            type="button"
+            onClick={continueNext}
+            className="step-next step-next-shine mt-8"
+            disabled={navigating}
+          >
             {navigating ? (
               <DotsLoader label="Loading your price range" />
             ) : (

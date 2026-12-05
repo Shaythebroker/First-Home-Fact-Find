@@ -857,6 +857,66 @@
     box-shadow: 0 10px 22px rgb(238 61 150 / 28%);
   }
 
+  .step-next-shine:not(:disabled) {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    box-shadow:
+      0 12px 28px rgb(238 61 150 / 32%),
+      0 2px 0 rgb(255 255 255 / 22%) inset;
+    animation: step-next-glow 2.8s ease-in-out infinite;
+  }
+
+  .step-next-shine:not(:disabled)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: linear-gradient(
+      110deg,
+      transparent 18%,
+      rgb(255 255 255 / 0%) 32%,
+      rgb(255 255 255 / 55%) 48%,
+      rgb(255 255 255 / 0%) 62%,
+      transparent 78%
+    );
+    transform: translateX(-130%);
+    animation: step-next-sheen 2.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .step-next-shine > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .step-next-shine:hover:not(:disabled) {
+    box-shadow:
+      0 16px 34px rgb(238 61 150 / 38%),
+      0 2px 0 rgb(255 255 255 / 28%) inset;
+  }
+
+  @keyframes step-next-sheen {
+    0%,
+    28% {
+      transform: translateX(-130%);
+    }
+    58%,
+    100% {
+      transform: translateX(130%);
+    }
+  }
+
+  @keyframes step-next-glow {
+    0%,
+    100% {
+      filter: brightness(1);
+    }
+    50% {
+      filter: brightness(1.06);
+    }
+  }
+
   .step-next:disabled {
     cursor: not-allowed;
     background-image: none;
@@ -896,6 +956,15 @@
     .step-next:hover,
     .step-next:hover svg {
       transform: none;
+    }
+
+    .step-next-shine:not(:disabled) {
+      animation: none;
+    }
+
+    .step-next-shine:not(:disabled)::after {
+      animation: none;
+      display: none;
     }
   }
 
