@@ -277,6 +277,21 @@
     pointer-events: none;
   }
 
+  /* Slightly inset on narrow fold cover screens so the thumb clears the bezel. */
+  .amount-range-narrow {
+    width: calc(100% - 1.5rem);
+    max-width: 20.5rem;
+    margin-right: auto;
+    margin-left: auto;
+  }
+
+  .amount-range-narrow-labels {
+    width: calc(100% - 1.5rem);
+    max-width: 20.5rem;
+    margin-right: auto;
+    margin-left: auto;
+  }
+
   .dots-loader {
     display: inline-flex;
     align-items: center;

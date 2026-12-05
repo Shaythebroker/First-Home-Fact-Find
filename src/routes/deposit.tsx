@@ -106,12 +106,13 @@ function DepositStep() {
           step={1000}
           value={sliderValue}
           aria-label="Deposit saved slider"
+          className="amount-range-narrow"
           onChange={(next) => {
             setDeposit(String(next));
             setError("");
           }}
         />
-        <div className="mt-1.5 flex justify-between text-xs font-medium text-muted">
+        <div className="amount-range-narrow-labels mt-1.5 flex justify-between text-xs font-medium text-muted">
           <span>$0</span>
           <span>$200k+</span>
         </div>
