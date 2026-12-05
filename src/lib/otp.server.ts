@@ -141,8 +141,11 @@ function explainTwilioFailure(status: number, code?: number, message?: string): 
   if (code === 60203) {
     return "Twilio has rate-limited this number. Wait a few minutes and try again.";
   }
-  if (code === 21608 || /unverified|trial/i.test(lower)) {
-    return "This Twilio account is on trial and can only text verified numbers. Verify the mobile in Twilio, or upgrade the account.";
+  if (code === 21608) {
+    return "Twilio blocked an unverified number (error 21608). On an upgraded account this usually means the Primary Customer Profile isn’t approved yet in Trust Hub — or the Account SID/Auth Token secrets are still from a trial project. Verify the test mobile in Console, or finish PCP approval.";
+  }
+  if (/unverified|trial/i.test(lower) && /upgrade|compliance|profile|verified/i.test(lower)) {
+    return "Twilio still treats this send as restricted. Confirm the app secrets are the live Account SID/Auth Token, and that Trust Hub’s Primary Customer Profile is approved.";
   }
   if (code === 21408 || /geo|permission|not enabled|region/i.test(lower)) {
     return "SMS to Australia isn’t enabled on this Twilio account yet. Turn on Australia in Messaging Geographic Permissions.";
