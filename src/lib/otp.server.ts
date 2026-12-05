@@ -74,13 +74,16 @@ function allowSend(phone: string, caller: string): { ok: true } | { ok: false; e
     return { ok: false, error: "Code sending is temporarily paused. Try again later." };
   }
 
-  phoneRecentDay.push(now);
-  phoneBucket.times = phoneRecentDay;
-  ipRecent.push(now);
-  ipBucket.times = ipRecent;
-  globalRecent.push(now);
-  globalSends.times = globalRecent;
   return { ok: true };
+}
+
+function recordSend(phone: string, caller: string): void {
+  const now = Date.now();
+  const phoneBucket = getBucket(phoneSends, phone);
+  prune(phoneBucket, WINDOW_24H_MS, now).push(now);
+  const ipBucket = getBucket(ipSends, caller);
+  prune(ipBucket, WINDOW_1H_MS, now).push(now);
+  prune(globalSends, WINDOW_1H_MS, now).push(now);
 }
 
 function allowCheck(phone: string): { ok: true } | { ok: false; error: string } {
@@ -95,12 +98,63 @@ function allowCheck(phone: string): { ok: true } | { ok: false; error: string } 
   return { ok: true };
 }
 
-function credentials(): { sid: string; token: string; service: string } | null {
+function credentials():
+  | { ok: true; sid: string; token: string; service: string }
+  | { ok: false; error: string } {
   const sid = env("TWILIO_ACCOUNT_SID");
   const token = env("TWILIO_AUTH_TOKEN");
   const service = env("TWILIO_VERIFY_SERVICE_SID");
-  if (!sid || !token || !service) return null;
-  return { sid, token, service };
+  if (!sid || !token || !service) {
+    return { ok: false, error: "Text verification isn't set up yet. Add the Twilio secrets and redeploy." };
+  }
+  if (!/^AC[0-9a-f]{32}$/i.test(sid)) {
+    return {
+      ok: false,
+      error: "Twilio Account SID looks wrong (it should start with AC). Check the secret value.",
+    };
+  }
+  if (!/^VA[0-9a-f]{32}$/i.test(service)) {
+    return {
+      ok: false,
+      error: "Twilio Verify Service SID looks wrong (it should start with VA). Check the secret value.",
+    };
+  }
+  if (token.length < 16) {
+    return { ok: false, error: "Twilio Auth Token looks too short. Check the secret value." };
+  }
+  return { ok: true, sid, token, service };
+}
+
+function explainTwilioFailure(status: number, code?: number, message?: string): string {
+  const text = message ?? "";
+  const lower = text.toLowerCase();
+
+  if (status === 401 || code === 20003) {
+    return "Twilio rejected the Account SID or Auth Token (error 20003). Recheck those secrets.";
+  }
+  if (status === 404 || code === 20404) {
+    return "Twilio Verify Service SID was not found (error 20404). Use a SID that starts with VA.";
+  }
+  if (code === 60200 || code === 21211 || /invalid.*phone|to.*invalid/i.test(text)) {
+    return "Twilio rejected that mobile number. Use a real Australian mobile like 0412 345 678.";
+  }
+  if (code === 60203) {
+    return "Twilio has rate-limited this number. Wait a few minutes and try again.";
+  }
+  if (code === 21608 || /unverified|trial/i.test(lower)) {
+    return "This Twilio account is on trial and can only text verified numbers. Verify the mobile in Twilio, or upgrade the account.";
+  }
+  if (code === 21408 || /geo|permission|not enabled|region/i.test(lower)) {
+    return "SMS to Australia isn’t enabled on this Twilio account yet. Turn on Australia in Messaging Geographic Permissions.";
+  }
+  if (code === 60205 || /landline/i.test(lower)) {
+    return "That number can’t receive SMS. Enter a mobile number.";
+  }
+
+  const detail = [code ? `Twilio ${code}` : `HTTP ${status}`, text.slice(0, 120)].filter(Boolean).join(": ");
+  return detail
+    ? `That code couldn’t be sent (${detail}).`
+    : "That code couldn’t be sent. Check the mobile and try again.";
 }
 
 async function twilio(
@@ -108,7 +162,7 @@ async function twilio(
   body: URLSearchParams,
 ): Promise<{ ok: true; status?: string } | { ok: false; error: string }> {
   const keys = credentials();
-  if (!keys) return { ok: false, error: "Text verification isn't set up yet." };
+  if (!keys.ok) return keys;
   try {
     const response = await fetch(`https://verify.twilio.com/v2/Services/${keys.service}${path}`, {
       method: "POST",
@@ -119,18 +173,24 @@ async function twilio(
       body,
     });
     const payload = (await response.json().catch(() => null)) as
-      | { status?: string; message?: string }
+      | { status?: string; message?: string; code?: number; more_info?: string }
       | null;
     if (!response.ok) {
-      const message = payload?.message ?? "";
-      if (/geo|permission|not enabled/i.test(message)) {
-        return { ok: false, error: "Texts to that country aren't enabled on the Twilio account yet." };
-      }
-      return { ok: false, error: "That code couldn't be sent. Check the mobile and try again." };
+      console.error("[otp] Twilio Verify failed", {
+        httpStatus: response.status,
+        code: payload?.code,
+        message: payload?.message,
+        path,
+      });
+      return {
+        ok: false,
+        error: explainTwilioFailure(response.status, payload?.code, payload?.message),
+      };
     }
     return { ok: true, status: payload?.status };
-  } catch {
-    return { ok: false, error: "The text couldn't be sent. Try again." };
+  } catch (err) {
+    console.error("[otp] Twilio Verify request error", err);
+    return { ok: false, error: "The text couldn’t be sent (network error to Twilio). Try again." };
   }
 }
 
@@ -140,10 +200,12 @@ export async function sendVerification(
   assertSameSiteRequest();
   const phone = toAustralianMobile(mobile);
   if (!phone) return { ok: false, error: "Enter an Australian mobile, like 0412 345 678." };
-  const allowed = allowSend(phone, callerKey());
+  const caller = callerKey();
+  const allowed = allowSend(phone, caller);
   if (!allowed.ok) return allowed;
   const result = await twilio("/Verifications", new URLSearchParams({ To: phone, Channel: "sms" }));
   if (!result.ok) return result;
+  recordSend(phone, caller);
   return { ok: true };
 }
 
@@ -160,6 +222,6 @@ export async function checkVerification(
   if (!allowed.ok) return allowed;
   const result = await twilio("/VerificationCheck", new URLSearchParams({ To: phone, Code: pin }));
   if (!result.ok) return result;
-  if (result.status !== "approved") return { ok: false, error: "That code didn't match. Try again." };
+  if (result.status !== "approved") return { ok: false, error: "That code didn’t match. Try again." };
   return { ok: true, mobile: phone };
 }

@@ -80,34 +80,61 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     );
   }
 
+  if (!codeSent) {
+    return (
+      <form className="grid gap-4" onSubmit={sendCode} noValidate>
+        <div>
+          <label htmlFor="verify-mobile" className="text-sm font-medium">
+            Mobile
+          </label>
+          <input
+            id="verify-mobile"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="0412 345 678"
+            value={mobile}
+            onChange={(event) => setMobile(event.target.value)}
+            className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
+          />
+        </div>
+        {error ? <p className="text-sm text-negative">{error}</p> : null}
+        <p className="text-sm leading-relaxed text-muted">
+          We’ll text a code to check this mobile before the calendar opens. Booking does not add you to a marketing
+          list.{" "}
+          <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
+            Privacy notice
+          </Link>
+        </p>
+        <button type="submit" className="step-next" disabled={pending !== null || !mobile.trim()}>
+          {pending === "send" ? "Sending…" : "Send code"}
+        </button>
+      </form>
+    );
+  }
+
   return (
     <form className="grid gap-4" onSubmit={verifyCode} noValidate>
       <div>
-        <label htmlFor="verify-mobile" className="text-sm font-medium">
+        <label htmlFor="verify-mobile-locked" className="text-sm font-medium">
           Mobile
         </label>
         <input
-          id="verify-mobile"
-          inputMode="tel"
-          autoComplete="tel"
-          placeholder="0412 345 678"
+          id="verify-mobile-locked"
           value={mobile}
-          onChange={(event) => setMobile(event.target.value)}
-          className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
+          readOnly
+          className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base opacity-70"
         />
         <button
           type="button"
-          onClick={() => sendCode()}
-          disabled={pending !== null || resendIn > 0 || !mobile.trim()}
-          className="mt-2 text-sm font-semibold underline disabled:no-underline disabled:opacity-60"
+          onClick={() => {
+            setCodeSent(false);
+            setCode("");
+            setError("");
+            setResendIn(0);
+          }}
+          className="mt-2 text-sm font-semibold underline"
         >
-          {pending === "send"
-            ? "Sending…"
-            : resendIn > 0
-              ? `Send another code in ${resendIn}s`
-              : codeSent
-                ? "Send another code"
-                : "Send code"}
+          Change mobile
         </button>
       </div>
       <div>
@@ -126,15 +153,25 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
         />
       </div>
       {error ? <p className="text-sm text-negative">{error}</p> : null}
-      <p className="text-sm leading-relaxed text-muted">
-        We’ll text a code to check this mobile before the calendar opens. Booking does not add you to a marketing
-        list.{" "}
-        <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
-          Privacy notice
-        </Link>
+      <p className="text-sm leading-relaxed text-muted" aria-live="polite">
+        {resendIn > 0
+          ? `You can request another code in ${resendIn}s.`
+          : "Didn’t get it? You can send another code now."}
       </p>
-      <button type="submit" className="step-next" disabled={pending !== null || !code.trim() || !mobile.trim()}>
+      <button type="submit" className="step-next" disabled={pending !== null || !code.trim()}>
         {pending === "check" ? "Checking…" : "Check code"}
+      </button>
+      <button
+        type="button"
+        onClick={() => sendCode()}
+        disabled={pending !== null || resendIn > 0}
+        className="step-next"
+      >
+        {pending === "send"
+          ? "Sending…"
+          : resendIn > 0
+            ? `Send another code in ${resendIn}s`
+            : "Send another code"}
       </button>
     </form>
   );
