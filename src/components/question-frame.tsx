@@ -1,22 +1,28 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { STEPS } from "@/lib/flow";
 
 export function QuestionFrame({
   step,
   title,
   lede,
+  backTo,
+  backLabel = "Back",
   children,
   footer,
 }: {
   step: number;
   title: string;
   lede: string;
+  /** Shown as a floating control from step 2 onward so mobile sliders don’t fight edge-swipe back. */
+  backTo?: "/" | "/debts" | "/deposit" | "/result";
+  backLabel?: string;
   children: ReactNode;
   footer: ReactNode;
 }) {
   return (
-    <main className="min-h-screen bg-paper text-ink">
+    <main className="question-shell min-h-screen bg-paper text-ink">
       <div className="mx-auto flex min-h-screen max-w-lg flex-col px-4 py-8 sm:px-6 sm:py-12">
         <div className="flex items-center gap-3">
           <p className="text-sm font-medium text-ink">Powered by</p>
@@ -48,6 +54,13 @@ export function QuestionFrame({
           </Link>
         </p>
       </div>
+
+      {backTo && step > 1 ? (
+        <Link to={backTo} className="floating-back" aria-label={backLabel}>
+          <ArrowLeft className="size-5" aria-hidden="true" />
+          <span>{backLabel}</span>
+        </Link>
+      ) : null}
     </main>
   );
 }

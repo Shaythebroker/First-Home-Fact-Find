@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
 import { QuestionFrame } from "@/components/question-frame";
 import { sanitizeAmount } from "@/lib/capacity";
 import { readFlow, writeFlow } from "@/lib/flow";
@@ -84,6 +84,8 @@ function DebtsStep() {
       step={2}
       title="Any debts to allow for?"
       lede="These reduce how much a lender will let you borrow. Leave a field at $0 if it doesn't apply."
+      backTo="/"
+      backLabel="Back to income"
       footer={
         <>
           <button type="button" onClick={continueNext} className="step-next mt-8">
@@ -91,10 +93,6 @@ function DebtsStep() {
             <ArrowRight className="size-4" aria-hidden="true" />
           </button>
           <p className="mt-3 text-sm leading-relaxed text-muted">Four short steps. Your price range comes at the end.</p>
-          <Link to="/" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-ink">
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Back to income
-          </Link>
         </>
       }
     >

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
 import { QuestionFrame } from "@/components/question-frame";
 import { parseAmount, sanitizeAmount } from "@/lib/capacity";
 import { readFlow, writeFlow } from "@/lib/flow";
@@ -58,12 +58,10 @@ function DepositStep() {
           <p className="mt-3 text-sm leading-relaxed text-muted">
             Four short steps. Government fees come off on the last page.
           </p>
-          <Link to="/debts" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-ink">
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Back to debts
-          </Link>
         </>
       }
+      backTo="/debts"
+      backLabel="Back to debts"
     >
       <div>
         <label htmlFor="deposit" className="text-sm font-medium">

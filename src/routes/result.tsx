@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { createFileRoute } from "@tanstack/react-router";
 import { QuestionFrame } from "@/components/question-frame";
 import { ReviewDialog } from "@/components/review-dialog";
 import { calculate, capacityBand, formatAud, parseAmount } from "@/lib/capacity";
@@ -107,17 +106,13 @@ function ResultStep() {
       step={4}
       title={buyBetweenHeadline(figures.lower.price, figures.upper.price)}
       lede="Your estimate is based on what you told us. On a 15-minute call, we will confirm your numbers, match you to the right lenders, and outline your next step."
+      backTo="/deposit"
+      backLabel="Back to deposit"
       footer={
-        <>
-          <p className="mt-8 text-sm leading-relaxed text-muted">
-            An estimate only, not a loan offer. Fees are for an established home. Lenders use their own checks, and
-            the rate you are offered is subject to a formal credit assessment.
-          </p>
-          <Link to="/deposit" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-ink">
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Back to deposit
-          </Link>
-        </>
+        <p className="mt-8 text-sm leading-relaxed text-muted">
+          An estimate only, not a loan offer. Fees are for an established home. Lenders use their own checks, and the
+          rate you are offered is subject to a formal credit assessment.
+        </p>
       }
     >
       {shortOfFive ? null : (

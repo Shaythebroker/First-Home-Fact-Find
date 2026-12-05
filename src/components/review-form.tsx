@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { CalendlyEmbed } from "@/components/calendly-embed";
 import { beginBookingVerification, checkMobileCode, sendMobileCode } from "@/lib/otp";
@@ -79,6 +79,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   const [pending, setPending] = useState<"send" | "check" | null>(null);
   const [resendIn, setResendIn] = useState(() => secondsUntil(readSavedMfa()?.resendUntil ?? 0));
   const [challengeReady, setChallengeReady] = useState(false);
+  const calendlySectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,6 +96,24 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!verified) return;
+    const node = calendlySectionRef.current;
+    if (!node) return;
+    let nudge: number | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      node.scrollIntoView({ behavior: "smooth", block: "start" });
+      // Calendly iframe mounts async — nudge again once the widget has height.
+      nudge = window.setTimeout(() => {
+        node.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 450);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (nudge !== undefined) window.clearTimeout(nudge);
+    };
+  }, [verified]);
 
   useEffect(() => {
     writeSavedMfa({
@@ -151,7 +170,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
 
   if (verified) {
     return (
-      <div>
+      <div ref={calendlySectionRef} id="calendly-booking" className="scroll-mt-4">
         <p className="text-sm leading-relaxed text-muted">
           Mobile checked. We’ll pass that number into the calendar invite; Calendly will still ask for your name and
           email. The calculator figures stay in this browser.{" "}
