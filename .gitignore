@@ -10,7 +10,7 @@ dist/
 .env.*
 !.env.example
 .pglite/
-data/
+/data/
 coverage/
 playwright-report/
 test-results/
