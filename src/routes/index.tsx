@@ -9,7 +9,7 @@ import { readFlow, writeFlow, type Employment } from "@/lib/flow";
 
 export const Route = createFileRoute("/")({
   head: () => ({
-    meta: [{ title: "Find Out What Price Range You Could Qualify For" }],
+    meta: [{ title: "Find Out What You Could Actually Afford to Buy" }],
   }),
   component: IncomeStep,
 });
@@ -55,8 +55,8 @@ function IncomeStep() {
   return (
     <QuestionFrame
       step={1}
-      title="Find Out What Price Range You Could Qualify For"
-      lede="Answer a few quick questions to get a personalised estimate."
+      title="Find Out What You Could Actually Afford to Buy"
+      lede="Answer a few quick questions about your income and situation. Your personalised purchase estimate is ready at the end."
       footer={
         <>
           {error ? (
@@ -74,17 +74,22 @@ function IncomeStep() {
         </>
       }
     >
-      <IncomeSlider
-        id="income"
-        label="Your gross annual income"
-        value={income}
-        employment={employment}
-        onChange={(value) => {
-          setIncome(value);
-          setError("");
-        }}
-        onEmployment={setEmployment}
-      />
+      <div>
+        <p className="text-sm font-medium text-ink">Start with your income. It takes about 60 seconds.</p>
+        <div className="mt-3">
+          <IncomeSlider
+            id="income"
+            label="Your gross annual income"
+            value={income}
+            employment={employment}
+            onChange={(value) => {
+              setIncome(value);
+              setError("");
+            }}
+            onEmployment={setEmployment}
+          />
+        </div>
+      </div>
 
       {partnerOpen ? (
         <div>
