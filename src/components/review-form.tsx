@@ -20,15 +20,73 @@ export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
 }
 
 const RESEND_COOLDOWN_SEC = 60;
+const MFA_STORAGE_KEY = "simpli-booking-mfa-v1";
+
+type SavedMfa = {
+  mobile: string;
+  codeSent: boolean;
+  verified: string;
+  /** Epoch ms when another code may be sent. */
+  resendUntil: number;
+};
+
+function readSavedMfa(): SavedMfa | null {
+  try {
+    const raw = sessionStorage.getItem(MFA_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedMfa>;
+    if (typeof parsed.mobile !== "string") return null;
+    return {
+      mobile: parsed.mobile,
+      codeSent: Boolean(parsed.codeSent),
+      verified: typeof parsed.verified === "string" ? parsed.verified : "",
+      resendUntil: typeof parsed.resendUntil === "number" ? parsed.resendUntil : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedMfa(value: SavedMfa): void {
+  try {
+    sessionStorage.setItem(MFA_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // Ignore quota / private-mode failures — in-memory state still works.
+  }
+}
+
+function clearSavedMfa(): void {
+  try {
+    sessionStorage.removeItem(MFA_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function secondsUntil(resendUntil: number): number {
+  return Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+}
 
 export function ReviewForm({ onBooked }: { onBooked: () => void }) {
-  const [mobile, setMobile] = useState("");
+  const [mobile, setMobile] = useState(() => readSavedMfa()?.mobile ?? "");
   const [code, setCode] = useState("");
-  const [verified, setVerified] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
+  const [verified, setVerified] = useState(() => readSavedMfa()?.verified ?? "");
+  const [codeSent, setCodeSent] = useState(() => {
+    const saved = readSavedMfa();
+    return Boolean(saved?.codeSent || saved?.verified);
+  });
   const [error, setError] = useState("");
   const [pending, setPending] = useState<"send" | "check" | null>(null);
-  const [resendIn, setResendIn] = useState(0);
+  const [resendIn, setResendIn] = useState(() => secondsUntil(readSavedMfa()?.resendUntil ?? 0));
+
+  useEffect(() => {
+    writeSavedMfa({
+      mobile,
+      codeSent,
+      verified,
+      resendUntil: resendIn > 0 ? Date.now() + resendIn * 1000 : 0,
+    });
+  }, [mobile, codeSent, verified, resendIn]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -65,6 +123,15 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     setVerified(result.mobile);
   }
 
+  function resetToMobileStep() {
+    setCodeSent(false);
+    setVerified("");
+    setCode("");
+    setError("");
+    setResendIn(0);
+    clearSavedMfa();
+  }
+
   if (verified) {
     return (
       <div>
@@ -75,7 +142,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
             Privacy notice
           </Link>
         </p>
-        <CalendlyEmbed mobile={verified} onBooked={onBooked} />
+        <CalendlyEmbed
+          mobile={verified}
+          onBooked={() => {
+            clearSavedMfa();
+            onBooked();
+          }}
+        />
       </div>
     );
   }
@@ -124,16 +197,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           readOnly
           className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base opacity-70"
         />
-        <button
-          type="button"
-          onClick={() => {
-            setCodeSent(false);
-            setCode("");
-            setError("");
-            setResendIn(0);
-          }}
-          className="mt-2 text-sm font-semibold underline"
-        >
+        <button type="button" onClick={resetToMobileStep} className="mt-2 text-sm font-semibold underline">
           Change mobile
         </button>
       </div>

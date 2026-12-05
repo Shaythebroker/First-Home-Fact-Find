@@ -27,14 +27,17 @@ export function ReviewDialog({ onClose }: { onClose: () => void }) {
   }, [booked]);
 
   return (
-    <div className="review-overlay" onClick={onClose}>
+    <div
+      className="review-overlay"
+      // Don't dismiss on backdrop click — easy to lose MFA / Calendly mid-flow.
+      // Close via the X control or Escape instead.
+    >
       <div
         ref={tileRef}
         className={booked ? "review-tile review-tile-confirmed" : "review-tile"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="review-title"
-        onClick={(event) => event.stopPropagation()}
       >
         <button type="button" className="review-close" onClick={onClose} aria-label="Close">
           <X className="size-4" aria-hidden="true" />
