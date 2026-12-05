@@ -11,7 +11,7 @@ const SLIDER_MAX = 200_000;
 
 export const Route = createFileRoute("/deposit")({
   head: () => ({
-    meta: [{ title: "Your deposit" }],
+    meta: [{ title: "How Much Have You Saved So Far?" }],
   }),
   component: DepositStep,
 });
@@ -46,8 +46,8 @@ function DepositStep() {
   return (
     <QuestionFrame
       step={3}
-      title="What deposit do you have?"
-      lede="How much do you have saved, or invested?"
+      title="How Much Have You Saved So Far?"
+      lede="Slide to what you've saved or invested so far. Enter 0 if you are still saving."
       footer={
         <>
           {error ? (
