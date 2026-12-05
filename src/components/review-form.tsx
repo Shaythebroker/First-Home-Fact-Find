@@ -21,6 +21,8 @@ export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
 
 const RESEND_COOLDOWN_SEC = 60;
 const MFA_STORAGE_KEY = "simpli-booking-mfa-v1";
+/** Twilio Verify default length — used to auto-submit keyboard / paste autofill. */
+const OTP_AUTO_SUBMIT_LEN = 6;
 
 type SavedMfa = {
   mobile: string;
@@ -29,6 +31,8 @@ type SavedMfa = {
   /** Epoch ms when another code may be sent. */
   resendUntil: number;
 };
+
+type OtpCredentialLike = { code?: string };
 
 function readSavedMfa(): SavedMfa | null {
   try {
@@ -67,6 +71,27 @@ function secondsUntil(resendUntil: number): number {
   return Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
 }
 
+function digitsOnly(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+/** Chrome/Android WebOTP — needs an origin-bound SMS (`@host #code` on the last line). */
+function listenForSmsOtp(signal: AbortSignal): Promise<string | null> {
+  const credentials = navigator.credentials;
+  if (!credentials || typeof credentials.get !== "function") return Promise.resolve(null);
+  return credentials
+    .get({
+      // Not in every TypeScript DOM lib yet.
+      otp: { transport: ["sms"] },
+      signal,
+    } as CredentialRequestOptions)
+    .then((credential) => {
+      const code = (credential as OtpCredentialLike | null)?.code;
+      return typeof code === "string" && code.trim() ? digitsOnly(code) : null;
+    })
+    .catch(() => null);
+}
+
 export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   const [mobile, setMobile] = useState(() => readSavedMfa()?.mobile ?? "");
   const [code, setCode] = useState("");
@@ -80,6 +105,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   const [resendIn, setResendIn] = useState(() => secondsUntil(readSavedMfa()?.resendUntil ?? 0));
   const [challengeReady, setChallengeReady] = useState(false);
   const calendlySectionRef = useRef<HTMLDivElement>(null);
+  const codeInputRef = useRef<HTMLInputElement>(null);
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingRef = useRef(pending);
+  const otpAbortRef = useRef<AbortController | null>(null);
+  const autoSubmitLockRef = useRef(false);
+
+  pendingRef.current = pending;
 
   useEffect(() => {
     let cancelled = false;
@@ -130,36 +162,89 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     return () => window.clearTimeout(timer);
   }, [resendIn]);
 
+  useEffect(() => {
+    if (!codeSent || verified) return;
+    let secondPass: number | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      codeInputRef.current?.focus({ preventScroll: true });
+      nextButtonRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      // Layout settles after the code step replaces the send form.
+      secondPass = window.setTimeout(() => {
+        nextButtonRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 120);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (secondPass !== undefined) window.clearTimeout(secondPass);
+    };
+  }, [codeSent, verified]);
+
+  async function submitCode(pin: string) {
+    const cleaned = digitsOnly(pin);
+    if (!cleaned || pendingRef.current || autoSubmitLockRef.current) return;
+    autoSubmitLockRef.current = true;
+    setPending("check");
+    setError("");
+    const result = await checkMobileCode({ data: { mobile, code: cleaned } });
+    setPending(null);
+    autoSubmitLockRef.current = false;
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    otpAbortRef.current?.abort();
+    otpAbortRef.current = null;
+    setVerified(result.mobile);
+  }
+
+  function startSmsOtpListen() {
+    otpAbortRef.current?.abort();
+    const abort = new AbortController();
+    otpAbortRef.current = abort;
+    void listenForSmsOtp(abort.signal).then((pin) => {
+      if (!pin || abort.signal.aborted) return;
+      setCode(pin);
+      void submitCode(pin);
+    });
+  }
+
   async function sendCode(event?: FormEvent) {
     event?.preventDefault();
     if (resendIn > 0 || pending) return;
     setPending("send");
     setError("");
+    // Start WebOTP before the SMS leaves so Android can catch the message.
+    startSmsOtpListen();
     const result = await sendMobileCode({ data: { mobile } });
     setPending(null);
     if (!result.ok) {
+      otpAbortRef.current?.abort();
+      otpAbortRef.current = null;
       setError(result.error);
       return;
     }
+    setCode("");
     setCodeSent(true);
     setResendIn(RESEND_COOLDOWN_SEC);
   }
 
   async function verifyCode(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
-    setPending("check");
-    setError("");
-    const result = await checkMobileCode({ data: { mobile, code } });
-    setPending(null);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    await submitCode(code);
+  }
+
+  function onCodeChange(value: string) {
+    const cleaned = digitsOnly(value).slice(0, 8);
+    setCode(cleaned);
+    if (cleaned.length >= OTP_AUTO_SUBMIT_LEN) {
+      void submitCode(cleaned);
     }
-    setVerified(result.mobile);
   }
 
   function resetToMobileStep() {
+    otpAbortRef.current?.abort();
+    otpAbortRef.current = null;
+    autoSubmitLockRef.current = false;
     setCodeSent(false);
     setVerified("");
     setCode("");
@@ -167,6 +252,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     setResendIn(0);
     clearSavedMfa();
   }
+
+  useEffect(() => {
+    return () => {
+      otpAbortRef.current?.abort();
+      otpAbortRef.current = null;
+    };
+  }, []);
 
   if (verified) {
     return (
@@ -226,7 +318,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   }
 
   return (
-    <form className="grid gap-4" onSubmit={verifyCode} noValidate>
+    <form className="grid gap-4" onSubmit={verifyCode} autoComplete="on" noValidate>
       <div>
         <label htmlFor="verify-mobile-locked" className="text-sm font-medium">
           Mobile
@@ -235,6 +327,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           id="verify-mobile-locked"
           value={mobile}
           readOnly
+          autoComplete="tel"
           className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base opacity-70"
         />
         <button type="button" onClick={resetToMobileStep} className="mt-2 text-sm font-semibold underline">
@@ -246,13 +339,21 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           Code from the text
         </label>
         <input
+          ref={codeInputRef}
           id="verify-code"
+          name="one-time-code"
+          type="text"
           inputMode="numeric"
+          pattern="[0-9]*"
           autoComplete="one-time-code"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="done"
           maxLength={8}
           placeholder="Enter the code we text you"
           value={code}
-          onChange={(event) => setCode(event.target.value)}
+          onChange={(event) => onCodeChange(event.target.value)}
           className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
         />
       </div>
@@ -262,7 +363,12 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           ? `You can request another code in ${resendIn}s.`
           : "Didn’t get it? You can send another code now."}
       </p>
-      <button type="submit" className="step-next" disabled={pending !== null || !code.trim()}>
+      <button
+        ref={nextButtonRef}
+        type="submit"
+        className="step-next"
+        disabled={pending !== null || !code.trim()}
+      >
         {pending === "check" ? "Checking…" : "Next"}
       </button>
       <button
