@@ -1,3 +1,9 @@
+// Keep the Grok app-builder extensions banner off for this published calculator
+// (matches .grok/app-env.json and the privacy notice).
+if (typeof process !== "undefined") {
+  process.env.VITE_GROK_EXTENSIONS = "0";
+}
+
 /**
  * Deployed-app (Nitro) half of the platform PWA chrome. Auto-registered as
  * global h3 middleware because vite.config.ts sets `serverDir: "./server"` —

@@ -55,7 +55,8 @@ function PrivacyNotice() {
           We don’t sell your details. The booking Simpli Finance receives is your name, mobile and email. We may share
           what we need with Finsure, our aggregator, and with a lender if you ask us to go further. Those parties have
           their own privacy obligations. An ad platform or the host of this website may process a page visit, including
-          on servers outside Australia. This page does not load the Grok app-builder extensions script.
+          on servers outside Australia. This page turns off the Grok app-builder extensions script; the host may still
+          serve ordinary page and PWA chrome for the published app.
         </Section>
 
         <Section title="Marketing">

@@ -1,12 +1,14 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { withTransaction, type Sql } from "@/lib/db";
-import { env } from "@/lib/env.server";
+import { env, isWorkspacePreview } from "@/lib/env.server";
 import { toAustralianMobile } from "@/lib/phone";
-import { assertSameSiteRequest } from "@/lib/same-site.server";
+import { assertBookingMutationRequest } from "@/lib/same-site.server";
 
 const CHALLENGE_COOKIE = "__Host-booking-otp";
 const CHALLENGE_TTL_MS = 30 * 60 * 1000;
+/** Slow automated send bursts that mint a challenge then fire SMS immediately. */
+const MIN_CHALLENGE_AGE_MS = 2_500;
 const MIN_INTERVAL_MS = 60_000;
 const WINDOW_10M_MS = 10 * 60 * 1000;
 const WINDOW_1H_MS = 60 * 60 * 1000;
@@ -14,32 +16,37 @@ const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
 const RETAIN_MS = 48 * 60 * 60 * 1000;
 
 /** Tight per-visitor caps so one caller cannot exhaust the shared budget. */
-const MAX_PER_IP_CHALLENGE_1H = 5;
-const MAX_PER_IP_SEND_1H = 2;
-const MAX_PER_IP_SEND_24H = 4;
+const MAX_PER_IP_CHALLENGE_1H = 3;
+const MAX_PER_IP_SEND_1H = 1;
+const MAX_PER_IP_SEND_24H = 3;
 const MAX_PER_PHONE_10M = 2;
 const MAX_PER_PHONE_24H = 3;
 const MAX_PER_CHALLENGE_1H = 2;
 /** Global backstops only — per-IP limits trip first for a single visitor. */
-const MAX_GLOBAL_1H = 120;
-const MAX_GLOBAL_24H = 400;
+const MAX_GLOBAL_1H = 60;
+const MAX_GLOBAL_24H = 200;
 const MAX_CHECK_PER_PHONE_10M = 5;
-const MAX_CHALLENGE_ISSUES_1H = 200;
+const MAX_CHALLENGE_ISSUES_1H = 100;
 
 const PUBLIC_UNAVAILABLE = "Text verification isn’t available right now. Try again later.";
 const PUBLIC_SEND_FAILED = "That code couldn’t be sent. Try again later.";
 const PUBLIC_TOO_MANY = "Too many codes were sent. Try again later.";
 const PUBLIC_SESSION = "This booking step expired. Close and open Book again.";
+const PUBLIC_TOO_FAST = "Give it a moment, then request the code again.";
 
 const globalRef = globalThis as typeof globalThis & {
   __bookingOtpSecret__?: string;
 };
 
 function signingSecret(): string {
-  const fromEnv = env("BETTER_AUTH_SECRET") ?? env("BOOKING_OTP_SECRET");
+  const fromEnv = env("BOOKING_OTP_SECRET") ?? env("BETTER_AUTH_SECRET");
   if (fromEnv) return fromEnv;
-  globalRef.__bookingOtpSecret__ ??= randomBytes(32).toString("hex");
-  return globalRef.__bookingOtpSecret__;
+  // Preview / local only — deployed apps must bind BOOKING_OTP_SECRET.
+  if (isWorkspacePreview()) {
+    globalRef.__bookingOtpSecret__ ??= randomBytes(32).toString("hex");
+    return globalRef.__bookingOtpSecret__;
+  }
+  throw new Error("BOOKING_OTP_SECRET is not configured");
 }
 
 function sign(payload: string): string {
@@ -149,7 +156,7 @@ async function boundPhoneHash(sql: Sql, challengeId: string): Promise<string | n
   return subject.slice(prefix.length) || null;
 }
 
-function readChallenge(): { id: string } | { ok: false; error: string } {
+function readChallenge(): { id: string; issuedAt: number } | { ok: false; error: string } {
   const raw = getCookie(CHALLENGE_COOKIE);
   if (!raw) return { ok: false, error: PUBLIC_SESSION };
   const parts = raw.split(".");
@@ -160,7 +167,7 @@ function readChallenge(): { id: string } | { ok: false; error: string } {
   if (!safeEqual(sign(body), mac)) return { ok: false, error: PUBLIC_SESSION };
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || Date.now() > exp) return { ok: false, error: PUBLIC_SESSION };
-  return { id };
+  return { id, issuedAt: exp - CHALLENGE_TTL_MS };
 }
 
 function credentials():
@@ -237,7 +244,11 @@ async function twilio(
 
 /** Mint a short-lived booking challenge cookie (not a user login). */
 export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: false; error: string }> {
-  assertSameSiteRequest();
+  try {
+    assertBookingMutationRequest();
+  } catch {
+    return { ok: false, error: PUBLIC_UNAVAILABLE };
+  }
   const visitor = visitorSubject();
   try {
     return await withTransaction(async (sql) => {
@@ -275,9 +286,16 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
 export async function sendVerification(
   mobile: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  assertSameSiteRequest();
+  try {
+    assertBookingMutationRequest();
+  } catch {
+    return { ok: false, error: PUBLIC_UNAVAILABLE };
+  }
   const challenge = readChallenge();
   if ("ok" in challenge) return challenge;
+  if (Date.now() - challenge.issuedAt < MIN_CHALLENGE_AGE_MS) {
+    return { ok: false, error: PUBLIC_TOO_FAST };
+  }
   const phone = toAustralianMobile(mobile);
   if (!phone) return { ok: false, error: "Enter an Australian mobile, like 0412 345 678." };
 
@@ -352,7 +370,11 @@ export async function checkVerification(
   mobile: string,
   code: string,
 ): Promise<{ ok: true; mobile: string } | { ok: false; error: string }> {
-  assertSameSiteRequest();
+  try {
+    assertBookingMutationRequest();
+  } catch {
+    return { ok: false, error: PUBLIC_UNAVAILABLE };
+  }
   const challenge = readChallenge();
   if ("ok" in challenge) return challenge;
   const phone = toAustralianMobile(mobile);

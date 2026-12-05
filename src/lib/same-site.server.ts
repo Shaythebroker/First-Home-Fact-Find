@@ -26,7 +26,7 @@ function originHost(origin: string): string | null {
   }
 }
 
-/** Reject scripted cross-site / sibling requests to booking endpoints. */
+/** Reject scripted cross-site / sibling requests (shared helper). */
 export function assertSameSiteRequest(): void {
   const request = getRequest();
   if (!request) return;
@@ -51,4 +51,24 @@ export function assertSameSiteRequest(): void {
       if (!fromOrigin || fromOrigin !== host) throw new CrossSiteRequestError();
     }
   }
+}
+
+/**
+ * Stricter gate for paid SMS / booking mutations: only same-origin browser
+ * fetches with a matching Origin. Missing Fetch-Metadata is rejected so bare
+ * curl/scripts cannot burn Twilio credit.
+ */
+export function assertBookingMutationRequest(): void {
+  const request = getRequest();
+  if (!request) throw new CrossSiteRequestError();
+
+  const h = request.headers;
+  if (h.get("sec-fetch-site") !== "same-origin") throw new CrossSiteRequestError();
+  if (h.get("sec-fetch-mode") === "navigate") throw new CrossSiteRequestError();
+
+  const origin = h.get("origin");
+  const host = requestHost(request);
+  if (!origin || !host) throw new CrossSiteRequestError();
+  const fromOrigin = originHost(origin);
+  if (!fromOrigin || fromOrigin !== host) throw new CrossSiteRequestError();
 }
