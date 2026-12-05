@@ -5,7 +5,13 @@ import { QuestionFrame } from "@/components/question-frame";
 import { ReviewDialog } from "@/components/review-dialog";
 import { calculate, capacityBand, formatAud, parseAmount } from "@/lib/capacity";
 import { readFlow, writeFlow } from "@/lib/flow";
-import { STATES, priceAtFivePercent, priceBreakdown, schemeCap, type StateCode } from "@/lib/funding";
+import {
+  STATES,
+  priceAtFivePercent,
+  priceBreakdownWithScheme,
+  schemeCap,
+  type StateCode,
+} from "@/lib/funding";
 
 export const Route = createFileRoute("/result")({
   head: () => ({
@@ -106,8 +112,8 @@ function ResultStep() {
       termYears: 30,
     });
     const { low, high } = capacityBand(result.maxLoan);
-    const fundedLower = priceBreakdown(low + deposit, deposit, state, !schemeFive);
-    const fundedUpper = priceBreakdown(high + deposit, deposit, state, !schemeFive);
+    const fundedLower = priceBreakdownWithScheme(low + deposit, deposit, state, schemeFive);
+    const fundedUpper = priceBreakdownWithScheme(high + deposit, deposit, state, schemeFive);
     const fiveLower = priceAtFivePercent(low, state);
     const fiveUpper = priceAtFivePercent(high, state);
     const gapLow = Math.max(0, Math.round(fiveLower.price * 0.05) - deposit);
@@ -121,6 +127,7 @@ function ResultStep() {
       gapLow,
       gapHigh,
       assumesFive,
+      schemeBlocked: !assumesFive && (fundedLower.schemeBlocked || fundedUpper.schemeBlocked),
     };
   }, [income, partner, deposit, state, schemeFive, cards, repayments, hecs1, hecs2, dependents]);
 
@@ -135,7 +142,7 @@ function ResultStep() {
   }
 
   const cap = schemeCap(state);
-  const overCap = schemeFive && figures.upper.price > cap;
+  const overCap = schemeFive && (figures.schemeBlocked || figures.upper.price > cap);
   const shortOfFive = figures.assumesFive;
 
   return (
@@ -240,7 +247,9 @@ function ResultStep() {
         </table>
         <p className="mt-3 text-sm leading-relaxed text-muted">
           {figures.upper.note}
-          {overCap ? ` The top of this range is over the ${formatAud(cap)} cap for the 5% scheme in this location.` : ""}
+          {overCap
+            ? ` The top of this range is over the ${formatAud(cap)} cap for the 5% scheme in this location, so LMI is estimated again.`
+            : ""}
         </p>
       </div>
     </QuestionFrame>

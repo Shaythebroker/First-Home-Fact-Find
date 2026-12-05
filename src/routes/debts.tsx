@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
+import { DotsLoader } from "@/components/dots-loader";
 import { QuestionFrame } from "@/components/question-frame";
 import { sanitizeAmount } from "@/lib/capacity";
 import { readFlow, writeFlow } from "@/lib/flow";
@@ -57,6 +58,7 @@ function DebtsStep() {
   const [hecs1, setHecs1] = useState(false);
   const [hecs2, setHecs2] = useState(false);
   const [partnerOpen, setPartnerOpen] = useState(false);
+  const [navigating, setNavigating] = useState(false);
 
   useEffect(() => {
     const saved = readFlow();
@@ -68,6 +70,7 @@ function DebtsStep() {
   }, []);
 
   function continueNext() {
+    if (navigating) return;
     const saved = readFlow();
     writeFlow({
       ...saved,
@@ -76,6 +79,7 @@ function DebtsStep() {
       hecs1,
       hecs2: partnerOpen ? hecs2 : false,
     });
+    setNavigating(true);
     void navigate({ to: "/deposit" });
   }
 
@@ -88,9 +92,15 @@ function DebtsStep() {
       backLabel="Back to income"
       footer={
         <>
-          <button type="button" onClick={continueNext} className="step-next mt-8">
-            <span>Next: your deposit</span>
-            <ArrowRight className="size-4" aria-hidden="true" />
+          <button type="button" onClick={continueNext} className="step-next mt-8" disabled={navigating}>
+            {navigating ? (
+              <DotsLoader label="Loading next step" />
+            ) : (
+              <>
+                <span>Next: your deposit</span>
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </>
+            )}
           </button>
           <p className="mt-3 text-sm leading-relaxed text-muted">Four short steps. Your price range comes at the end.</p>
         </>
@@ -111,12 +121,12 @@ function DebtsStep() {
         onChange={setRepayments}
       />
       <div className="flex flex-col gap-3">
-        <label className="scheme-tick">
+        <label className="scheme-tick scheme-tick-lg">
           <input type="checkbox" checked={hecs1} onChange={(event) => setHecs1(event.target.checked)} />
           {partnerOpen ? "Your HECS-HELP debt" : "HECS-HELP debt"}
         </label>
         {partnerOpen ? (
-          <label className="scheme-tick">
+          <label className="scheme-tick scheme-tick-lg">
             <input type="checkbox" checked={hecs2} onChange={(event) => setHecs2(event.target.checked)} />
             Applicant 2 HECS-HELP debt
           </label>

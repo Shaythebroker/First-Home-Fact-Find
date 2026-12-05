@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Minus, Plus } from "lucide-react";
+import { DotsLoader } from "@/components/dots-loader";
 import { IncomeSlider } from "@/components/income-slider";
 import { QuestionFrame } from "@/components/question-frame";
 import { SlidingGroup } from "@/components/sliding-group";
@@ -23,6 +24,8 @@ function IncomeStep() {
   const [partnerEmployment, setPartnerEmployment] = useState<Employment>("permanent");
   const [dependents, setDependents] = useState(0);
   const [error, setError] = useState("");
+  const [navigating, setNavigating] = useState(false);
+  const partnerSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const saved = readFlow();
@@ -34,7 +37,20 @@ function IncomeStep() {
     setDependents(saved.dependents);
   }, []);
 
+  useEffect(() => {
+    if (!partnerOpen) return;
+    const node = partnerSectionRef.current;
+    if (!node) return;
+    const narrow = window.matchMedia("(max-width: 640px)").matches;
+    if (!narrow) return;
+    const frame = window.requestAnimationFrame(() => {
+      node.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [partnerOpen]);
+
   function continueNext() {
+    if (navigating) return;
     if (parseAmount(income) <= 0) {
       setError("Enter your gross annual income.");
       return;
@@ -49,6 +65,7 @@ function IncomeStep() {
       partnerEmployment,
       dependents,
     });
+    setNavigating(true);
     void navigate({ to: "/debts" });
   }
 
@@ -56,6 +73,7 @@ function IncomeStep() {
     <QuestionFrame
       step={1}
       title="Find Out What You Could Actually Afford to Buy"
+      titleClassName="brand-text question-title-hero"
       lede="Answer a few quick questions about your income and situation. Your personalised purchase estimate is ready at the end."
       footer={
         <>
@@ -64,9 +82,15 @@ function IncomeStep() {
               {error}
             </p>
           ) : null}
-          <button type="button" onClick={continueNext} className="step-next mt-8">
-            <span>Next: your debts</span>
-            <ArrowRight className="size-4" aria-hidden="true" />
+          <button type="button" onClick={continueNext} className="step-next mt-8" disabled={navigating}>
+            {navigating ? (
+              <DotsLoader label="Loading next step" />
+            ) : (
+              <>
+                <span>Next: your debts</span>
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </>
+            )}
           </button>
           <p className="mt-3 text-sm leading-relaxed text-muted">
             Four short steps. Your price range comes at the end.
@@ -92,7 +116,7 @@ function IncomeStep() {
       </div>
 
       {partnerOpen ? (
-        <div>
+        <div ref={partnerSectionRef}>
           <IncomeSlider
             id="partner-income"
             label="Applicant 2 gross annual income"

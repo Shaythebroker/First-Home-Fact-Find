@@ -1,6 +1,7 @@
+import { AmountRange } from "@/components/amount-range";
+import { SlidingGroup } from "@/components/sliding-group";
 import { parseAmount, sanitizeAmount } from "@/lib/capacity";
 import type { Employment } from "@/lib/flow";
-import { SlidingGroup } from "@/components/sliding-group";
 
 const SLIDER_MAX = 250_000;
 
@@ -29,7 +30,6 @@ export function IncomeSlider({
 }) {
   const amount = parseAmount(value);
   const sliderValue = Math.min(SLIDER_MAX, Math.max(0, amount));
-  const fill = (sliderValue / SLIDER_MAX) * 100;
 
   return (
     <div>
@@ -51,18 +51,13 @@ export function IncomeSlider({
           className="w-full bg-transparent px-3 py-4 text-lg tabular-nums outline-none"
         />
       </div>
-      <input
-        type="range"
+      <AmountRange
         min={0}
         max={SLIDER_MAX}
         step={1000}
         value={sliderValue}
         aria-label={`${label} slider`}
-        onChange={(event) => onChange(event.target.value)}
-        className="income-range mt-4"
-        style={{
-          background: `linear-gradient(90deg, #ff9a2e 0%, #ee3d96 ${fill}%, #e8e8ed ${fill}%)`,
-        }}
+        onChange={(next) => onChange(String(next))}
       />
       <div className="mt-1.5 flex justify-between text-xs font-medium text-muted">
         <span>$0</span>

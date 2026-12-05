@@ -6,6 +6,7 @@ import { STEPS } from "@/lib/flow";
 export function QuestionFrame({
   step,
   title,
+  titleClassName,
   lede,
   backTo,
   backLabel = "Back",
@@ -14,6 +15,8 @@ export function QuestionFrame({
 }: {
   step: number;
   title: ReactNode;
+  /** Extra classes for the step heading (e.g. first-page brand treatment). */
+  titleClassName?: string;
   lede: string;
   /** Shown as a floating control from step 2 onward so mobile sliders don’t fight edge-swipe back. */
   backTo?: "/" | "/debts" | "/deposit" | "/result";
@@ -43,7 +46,16 @@ export function QuestionFrame({
           </p>
         </div>
 
-        <h1 className="mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight">{title}</h1>
+        <h1
+          className={[
+            "mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight",
+            titleClassName,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {title}
+        </h1>
         <p className="mt-3 text-lg leading-relaxed text-pretty text-muted">{lede}</p>
 
         <div className="mt-8 flex flex-col gap-6">{children}</div>

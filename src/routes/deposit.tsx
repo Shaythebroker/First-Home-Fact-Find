@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
+import { AmountRange } from "@/components/amount-range";
+import { DotsLoader } from "@/components/dots-loader";
 import { QuestionFrame } from "@/components/question-frame";
 import { parseAmount, sanitizeAmount } from "@/lib/capacity";
 import { readFlow, writeFlow } from "@/lib/flow";
@@ -18,6 +20,7 @@ function DepositStep() {
   const navigate = useNavigate();
   const [deposit, setDeposit] = useState("0");
   const [error, setError] = useState("");
+  const [navigating, setNavigating] = useState(false);
 
   useEffect(() => {
     const savedDeposit = readFlow().deposit;
@@ -25,6 +28,7 @@ function DepositStep() {
   }, []);
 
   function continueNext() {
+    if (navigating) return;
     if (deposit.trim() === "") {
       setError("Enter the deposit you have saved, or 0 if you are still saving.");
       return;
@@ -32,12 +36,12 @@ function DepositStep() {
     const savedFlow = readFlow();
     writeFlow({ ...savedFlow, deposit });
     setError("");
+    setNavigating(true);
     void navigate({ to: "/result" });
   }
 
   const amount = parseAmount(deposit);
   const sliderValue = Math.min(SLIDER_MAX, Math.max(0, amount));
-  const fill = (sliderValue / SLIDER_MAX) * 100;
 
   return (
     <QuestionFrame
@@ -51,9 +55,15 @@ function DepositStep() {
               {error}
             </p>
           ) : null}
-          <button type="button" onClick={continueNext} className="step-next mt-8">
-            <span>See your price range</span>
-            <ArrowRight className="size-4" aria-hidden="true" />
+          <button type="button" onClick={continueNext} className="step-next mt-8" disabled={navigating}>
+            {navigating ? (
+              <DotsLoader label="Loading your price range" />
+            ) : (
+              <>
+                <span>See your price range</span>
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </>
+            )}
           </button>
           <p className="mt-3 text-sm leading-relaxed text-muted">
             Four short steps. Government fees come off on the last page.
@@ -85,20 +95,15 @@ function DepositStep() {
             className="w-full bg-transparent px-3 py-4 text-lg tabular-nums outline-none"
           />
         </div>
-        <input
-          type="range"
+        <AmountRange
           min={0}
           max={SLIDER_MAX}
           step={1000}
           value={sliderValue}
           aria-label="Deposit saved slider"
-          onChange={(event) => {
-            setDeposit(event.target.value);
+          onChange={(next) => {
+            setDeposit(String(next));
             setError("");
-          }}
-          className="income-range mt-4"
-          style={{
-            background: `linear-gradient(90deg, #ff9a2e 0%, #ee3d96 ${fill}%, #e8e8ed ${fill}%)`,
           }}
         />
         <div className="mt-1.5 flex justify-between text-xs font-medium text-muted">

@@ -378,6 +378,27 @@ export function priceBreakdown(
   };
 }
 
+/**
+ * Price with the 5% scheme (no LMI) when under the state cap; otherwise re-run with LMI,
+ * because the scheme cannot waive insurance above the cap.
+ */
+export function priceBreakdownWithScheme(
+  budget: number,
+  deposit: number,
+  state: StateCode,
+  schemeFive: boolean,
+): PriceBreakdown & { schemeBlocked: boolean } {
+  if (!schemeFive) {
+    return { ...priceBreakdown(budget, deposit, state, true), schemeBlocked: false };
+  }
+  const withoutLmi = priceBreakdown(budget, deposit, state, false);
+  const cap = schemeCap(state);
+  if (withoutLmi.price <= cap) {
+    return { ...withoutLmi, lmi: 0, schemeBlocked: false };
+  }
+  return { ...priceBreakdown(budget, deposit, state, true), schemeBlocked: true };
+}
+
 /** Purchase price if the loan is 95% of the price and lenders mortgage insurance is not charged. */
 export function priceAtFivePercent(capacity: number, state: StateCode): PriceBreakdown {
   const loan = money(capacity);
