@@ -878,10 +878,8 @@
     isolation: isolate;
     -webkit-transform: translateZ(0);
     transform: translateZ(0);
-    box-shadow:
-      0 12px 28px rgb(238 61 150 / 32%),
-      0 2px 0 rgb(255 255 255 / 22%) inset;
-    animation: step-next-glow 2.8s ease-in-out infinite;
+    border: 1px solid #ee3d96;
+    box-shadow: none;
   }
 
   /* Real element (not ::after) so iOS/Android keep the sheen running on <button>. */
@@ -910,9 +908,8 @@
   }
 
   .step-next-shine:hover:not(:disabled) {
-    box-shadow:
-      0 16px 34px rgb(238 61 150 / 38%),
-      0 2px 0 rgb(255 255 255 / 28%) inset;
+    border-color: #f25aa8;
+    box-shadow: none;
   }
 
   @keyframes step-next-sheen {
@@ -925,20 +922,6 @@
     100% {
       -webkit-transform: translate3d(60%, 0, 0);
       transform: translate3d(60%, 0, 0);
-    }
-  }
-
-  @keyframes step-next-glow {
-    0%,
-    100% {
-      box-shadow:
-        0 12px 28px rgb(238 61 150 / 28%),
-        0 2px 0 rgb(255 255 255 / 22%) inset;
-    }
-    50% {
-      box-shadow:
-        0 16px 34px rgb(238 61 150 / 42%),
-        0 2px 0 rgb(255 255 255 / 30%) inset;
     }
   }
 
@@ -981,10 +964,6 @@
     .step-next:hover,
     .step-next:hover svg {
       transform: none;
-    }
-
-    .step-next-shine:not(:disabled) {
-      animation: none;
     }
 
     .step-next-shine-glint {

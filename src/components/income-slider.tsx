@@ -57,17 +57,19 @@ export function IncomeSlider({
         step={1000}
         value={sliderValue}
         aria-label={`${label} slider`}
+        className="amount-range-narrow"
         onChange={(next) => onChange(String(next))}
       />
-      <div className="mt-1.5 flex justify-between text-xs font-medium text-muted">
+      <div className="amount-range-narrow-labels mt-1.5 flex justify-between text-xs font-medium text-muted">
         <span>$0</span>
         <span>$250k+</span>
       </div>
+      <p className="mt-3 text-sm font-medium text-ink">Employment status</p>
       <SlidingGroup
         selection={employment}
-        className="employment-bar mt-3"
+        className="employment-bar mt-2"
         role="radiogroup"
-        aria-label={`${label} employment`}
+        aria-label={`${label} employment status`}
       >
         {EMPLOYMENT_OPTIONS.map((option) => {
           const selected = employment === option.id;
