@@ -9,7 +9,7 @@ import { STATES, priceAtFivePercent, priceBreakdown, schemeCap, type StateCode }
 
 export const Route = createFileRoute("/result")({
   head: () => ({
-    meta: [{ title: "Your Purchasing Estimate is Ready" }],
+    meta: [{ title: "You Could Buy a Home" }],
   }),
   component: ResultStep,
 });
@@ -17,6 +17,13 @@ export const Route = createFileRoute("/result")({
 function band(low: number, high: number): string {
   if (low === high) return formatAud(high);
   return `${formatAud(Math.min(low, high))} – ${formatAud(Math.max(low, high))}`;
+}
+
+function buyBetweenHeadline(low: number, high: number): string {
+  const min = Math.min(low, high);
+  const max = Math.max(low, high);
+  if (min === max) return `You Could Buy a Home for ${formatAud(max)}`;
+  return `You Could Buy a Home Between ${formatAud(min)} & ${formatAud(max)}`;
 }
 
 function ResultStep() {
@@ -98,12 +105,8 @@ function ResultStep() {
     <>
     <QuestionFrame
       step={4}
-      title="Your Purchasing Estimate is Ready"
-      lede={
-        shortOfFive
-          ? "Your deposit is short of 5%. Here are two ways to get it moving."
-          : "See which lenders fit your situation and what to do next, book a 15-minute review."
-      }
+      title={buyBetweenHeadline(figures.lower.price, figures.upper.price)}
+      lede="Your estimate is based on what you told us. On a 15-minute call, we will confirm your numbers, match you to the right lenders, and outline your next step."
       footer={
         <>
           <p className="mt-8 text-sm leading-relaxed text-muted">
@@ -117,10 +120,6 @@ function ResultStep() {
         </>
       }
     >
-      <div className="estimate-range">
-        <p className="text-sm font-semibold">Your estimate</p>
-        <p className="hero-figure hero-range">{band(figures.lower.price, figures.upper.price)}</p>
-      </div>
       {shortOfFive ? null : (
         <button type="button" className="step-next" onClick={() => setReviewOpen(true)}>
           Book My Free Review
