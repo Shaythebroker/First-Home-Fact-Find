@@ -1,24 +1,64 @@
-import { getRequest } from "@tanstack/react-start/server";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { assertSameSiteRequest } from "@/lib/auth/isolation.server";
 import { env } from "@/lib/env.server";
 import { toAustralianMobile } from "@/lib/phone";
 
+const CHALLENGE_COOKIE = "__Host-booking-otp";
+const CHALLENGE_TTL_MS = 30 * 60 * 1000;
 const MIN_INTERVAL_MS = 60_000;
 const WINDOW_10M_MS = 10 * 60 * 1000;
 const WINDOW_1H_MS = 60 * 60 * 1000;
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_PHONE_10M = 2;
-const MAX_PER_PHONE_24H = 4;
-const MAX_PER_IP_1H = 5;
-const MAX_GLOBAL_1H = 20;
-const MAX_CHECK_PER_PHONE_10M = 6;
+const MAX_PER_PHONE_24H = 3;
+const MAX_PER_CHALLENGE_1H = 3;
+const MAX_GLOBAL_1H = 15;
+const MAX_CHECK_PER_PHONE_10M = 5;
+const MAX_CHALLENGE_ISSUES_PER_CALLER_1H = 30;
+
+const PUBLIC_UNAVAILABLE = "Text verification isn’t available right now. Try again later.";
+const PUBLIC_SEND_FAILED = "That code couldn’t be sent. Try again later.";
+const PUBLIC_TOO_MANY = "Too many codes were sent. Try again later.";
+const PUBLIC_SESSION = "This booking step expired. Close and open Book again.";
 
 type Bucket = { times: number[] };
 
-const phoneSends = new Map<string, Bucket>();
-const ipSends = new Map<string, Bucket>();
-const globalSends: Bucket = { times: [] };
-const phoneChecks = new Map<string, Bucket>();
+type ChallengeRecord = {
+  phone: string | null;
+  sends: number[];
+};
+
+const globalRef = globalThis as typeof globalThis & {
+  __bookingOtpSecret__?: string;
+  __bookingOtpLimits__?: {
+    phoneSends: Map<string, Bucket>;
+    challengeSends: Map<string, Bucket>;
+    callerIssues: Map<string, Bucket>;
+    globalSends: Bucket;
+    phoneChecks: Map<string, Bucket>;
+    challenges: Map<string, ChallengeRecord>;
+  };
+};
+
+function limits() {
+  globalRef.__bookingOtpLimits__ ??= {
+    phoneSends: new Map(),
+    challengeSends: new Map(),
+    callerIssues: new Map(),
+    globalSends: { times: [] },
+    phoneChecks: new Map(),
+    challenges: new Map(),
+  };
+  return globalRef.__bookingOtpLimits__;
+}
+
+function signingSecret(): string {
+  const fromEnv = env("BETTER_AUTH_SECRET") ?? env("BOOKING_OTP_SECRET");
+  if (fromEnv) return fromEnv;
+  globalRef.__bookingOtpSecret__ ??= randomBytes(32).toString("hex");
+  return globalRef.__bookingOtpSecret__;
+}
 
 function prune(bucket: Bucket, windowMs: number, now: number): number[] {
   bucket.times = bucket.times.filter((sent) => now - sent < windowMs);
@@ -46,52 +86,128 @@ function callerKey(): string {
   return "ip:unknown";
 }
 
-function allowSend(phone: string, caller: string): { ok: true } | { ok: false; error: string } {
-  const now = Date.now();
-  const phoneBucket = getBucket(phoneSends, phone);
-  const phoneRecentDay = prune(phoneBucket, WINDOW_24H_MS, now);
-  const phoneRecent10m = phoneRecentDay.filter((sent) => now - sent < WINDOW_10M_MS);
-  const lastSend = phoneRecentDay[phoneRecentDay.length - 1];
+function sign(payload: string): string {
+  return createHmac("sha256", signingSecret()).update(payload).digest("base64url");
+}
 
-  if (lastSend !== undefined && now - lastSend < MIN_INTERVAL_MS) {
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  if (left.length !== right.length) return false;
+  return timingSafeEqual(left, right);
+}
+
+function setChallengeCookie(token: string): void {
+  setCookie(CHALLENGE_COOKIE, token, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: Math.floor(CHALLENGE_TTL_MS / 1000),
+  });
+}
+
+/** Mint a short-lived booking challenge cookie (not a user login). */
+export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: false; error: string }> {
+  assertSameSiteRequest();
+  const now = Date.now();
+  const caller = callerKey();
+  const issueBucket = getBucket(limits().callerIssues, caller);
+  const recentIssues = prune(issueBucket, WINDOW_1H_MS, now);
+  if (recentIssues.length >= MAX_CHALLENGE_ISSUES_PER_CALLER_1H) {
+    return { ok: false, error: PUBLIC_TOO_MANY };
+  }
+  recentIssues.push(now);
+  issueBucket.times = recentIssues;
+
+  const id = randomBytes(16).toString("hex");
+  const exp = now + CHALLENGE_TTL_MS;
+  const body = `${id}.${exp}`;
+  const token = `${body}.${sign(body)}`;
+  limits().challenges.set(id, { phone: null, sends: [] });
+  setChallengeCookie(token);
+  return { ok: true };
+}
+
+function readChallenge(): { id: string } | { ok: false; error: string } {
+  const raw = getCookie(CHALLENGE_COOKIE);
+  if (!raw) return { ok: false, error: PUBLIC_SESSION };
+  const parts = raw.split(".");
+  if (parts.length !== 3) return { ok: false, error: PUBLIC_SESSION };
+  const [id, expRaw, mac] = parts;
+  if (!id || !expRaw || !mac) return { ok: false, error: PUBLIC_SESSION };
+  const body = `${id}.${expRaw}`;
+  if (!safeEqual(sign(body), mac)) return { ok: false, error: PUBLIC_SESSION };
+  const exp = Number(expRaw);
+  if (!Number.isFinite(exp) || Date.now() > exp) return { ok: false, error: PUBLIC_SESSION };
+  if (!limits().challenges.has(id)) {
+    limits().challenges.set(id, { phone: null, sends: [] });
+  }
+  return { id };
+}
+
+function allowSend(
+  phone: string,
+  challengeId: string,
+): { ok: true } | { ok: false; error: string } {
+  const now = Date.now();
+  const store = limits();
+  const challenge = store.challenges.get(challengeId);
+  if (!challenge) return { ok: false, error: PUBLIC_SESSION };
+  if (challenge.phone && challenge.phone !== phone) {
+    return { ok: false, error: "Use the same mobile this code was sent to, or change mobile and start again." };
+  }
+
+  const phoneBucket = getBucket(store.phoneSends, phone);
+  const phoneDay = prune(phoneBucket, WINDOW_24H_MS, now);
+  const phone10m = phoneDay.filter((sent) => now - sent < WINDOW_10M_MS);
+  const lastPhone = phoneDay[phoneDay.length - 1];
+  if (lastPhone !== undefined && now - lastPhone < MIN_INTERVAL_MS) {
     return { ok: false, error: "Wait a minute before requesting another code." };
   }
-  if (phoneRecent10m.length >= MAX_PER_PHONE_10M) {
-    return { ok: false, error: "Too many codes were sent to this mobile. Try again later." };
-  }
-  if (phoneRecentDay.length >= MAX_PER_PHONE_24H) {
-    return { ok: false, error: "This mobile has reached today’s code limit." };
+  if (phone10m.length >= MAX_PER_PHONE_10M || phoneDay.length >= MAX_PER_PHONE_24H) {
+    return { ok: false, error: PUBLIC_TOO_MANY };
   }
 
-  const ipBucket = getBucket(ipSends, caller);
-  const ipRecent = prune(ipBucket, WINDOW_1H_MS, now);
-  if (ipRecent.length >= MAX_PER_IP_1H) {
-    return { ok: false, error: "Too many code requests from this connection. Try again later." };
+  const challengeBucket = getBucket(store.challengeSends, challengeId);
+  const challengeHour = prune(challengeBucket, WINDOW_1H_MS, now);
+  if (challengeHour.length >= MAX_PER_CHALLENGE_1H) {
+    return { ok: false, error: PUBLIC_TOO_MANY };
   }
 
-  const globalRecent = prune(globalSends, WINDOW_1H_MS, now);
-  if (globalRecent.length >= MAX_GLOBAL_1H) {
-    return { ok: false, error: "Code sending is temporarily paused. Try again later." };
+  const globalHour = prune(store.globalSends, WINDOW_1H_MS, now);
+  if (globalHour.length >= MAX_GLOBAL_1H) {
+    return { ok: false, error: PUBLIC_TOO_MANY };
   }
 
   return { ok: true };
 }
 
-function recordSend(phone: string, caller: string): void {
+function recordSend(phone: string, challengeId: string): void {
   const now = Date.now();
-  const phoneBucket = getBucket(phoneSends, phone);
-  prune(phoneBucket, WINDOW_24H_MS, now).push(now);
-  const ipBucket = getBucket(ipSends, caller);
-  prune(ipBucket, WINDOW_1H_MS, now).push(now);
-  prune(globalSends, WINDOW_1H_MS, now).push(now);
+  const store = limits();
+  const challenge = store.challenges.get(challengeId);
+  if (challenge) {
+    challenge.phone = phone;
+    challenge.sends = challenge.sends.filter((sent) => now - sent < WINDOW_1H_MS);
+    challenge.sends.push(now);
+  }
+  prune(getBucket(store.phoneSends, phone), WINDOW_24H_MS, now).push(now);
+  prune(getBucket(store.challengeSends, challengeId), WINDOW_1H_MS, now).push(now);
+  prune(store.globalSends, WINDOW_1H_MS, now).push(now);
 }
 
-function allowCheck(phone: string): { ok: true } | { ok: false; error: string } {
+function allowCheck(phone: string, challengeId: string): { ok: true } | { ok: false; error: string } {
+  const challenge = limits().challenges.get(challengeId);
+  if (!challenge) return { ok: false, error: PUBLIC_SESSION };
+  if (challenge.phone && challenge.phone !== phone) {
+    return { ok: false, error: "Use the same mobile this code was sent to." };
+  }
   const now = Date.now();
-  const bucket = getBucket(phoneChecks, phone);
+  const bucket = getBucket(limits().phoneChecks, phone);
   const recent = prune(bucket, WINDOW_10M_MS, now);
   if (recent.length >= MAX_CHECK_PER_PHONE_10M) {
-    return { ok: false, error: "Too many code checks. Wait a few minutes and try again." };
+    return { ok: false, error: PUBLIC_TOO_MANY };
   }
   recent.push(now);
   bucket.times = recent;
@@ -105,59 +221,32 @@ function credentials():
   const token = env("TWILIO_AUTH_TOKEN");
   const service = env("TWILIO_VERIFY_SERVICE_SID");
   if (!sid || !token || !service) {
-    return { ok: false, error: "Text verification isn't set up yet. Add the Twilio secrets and redeploy." };
+    console.error("[otp] Twilio credentials missing");
+    return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
-  if (!/^AC[0-9a-f]{32}$/i.test(sid)) {
-    return {
-      ok: false,
-      error: "Twilio Account SID looks wrong (it should start with AC). Check the secret value.",
-    };
-  }
-  if (!/^VA[0-9a-f]{32}$/i.test(service)) {
-    return {
-      ok: false,
-      error: "Twilio Verify Service SID looks wrong (it should start with VA). Check the secret value.",
-    };
-  }
-  if (token.length < 16) {
-    return { ok: false, error: "Twilio Auth Token looks too short. Check the secret value." };
+  if (!/^AC[0-9a-f]{32}$/i.test(sid) || !/^VA[0-9a-f]{32}$/i.test(service) || token.length < 16) {
+    console.error("[otp] Twilio credentials failed format checks", {
+      sidPrefix: sid.slice(0, 2),
+      servicePrefix: service.slice(0, 2),
+      tokenLength: token.length,
+    });
+    return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
   return { ok: true, sid, token, service };
 }
 
-function explainTwilioFailure(status: number, code?: number, message?: string): string {
+function publicTwilioError(status: number, code?: number, message?: string): string {
   const text = message ?? "";
-  const lower = text.toLowerCase();
-
-  if (status === 401 || code === 20003) {
-    return "Twilio rejected the Account SID or Auth Token (error 20003). Recheck those secrets.";
-  }
-  if (status === 404 || code === 20404) {
-    return "Twilio Verify Service SID was not found (error 20404). Use a SID that starts with VA.";
-  }
   if (code === 60200 || code === 21211 || /invalid.*phone|to.*invalid/i.test(text)) {
-    return "Twilio rejected that mobile number. Use a real Australian mobile like 0412 345 678.";
+    return "Enter an Australian mobile, like 0412 345 678.";
   }
-  if (code === 60203) {
-    return "Twilio has rate-limited this number. Wait a few minutes and try again.";
+  if (code === 60205 || /landline/i.test(text)) {
+    return "That number can’t receive texts. Enter a mobile number.";
   }
-  if (code === 21608) {
-    return "Twilio blocked an unverified number (error 21608). On an upgraded account this usually means the Primary Customer Profile isn’t approved yet in Trust Hub — or the Account SID/Auth Token secrets are still from a trial project. Verify the test mobile in Console, or finish PCP approval.";
+  if (code === 60203 || status === 429) {
+    return PUBLIC_TOO_MANY;
   }
-  if (/unverified|trial/i.test(lower) && /upgrade|compliance|profile|verified/i.test(lower)) {
-    return "Twilio still treats this send as restricted. Confirm the app secrets are the live Account SID/Auth Token, and that Trust Hub’s Primary Customer Profile is approved.";
-  }
-  if (code === 21408 || /geo|permission|not enabled|region/i.test(lower)) {
-    return "SMS to Australia isn’t enabled on this Twilio account yet. Turn on Australia in Messaging Geographic Permissions.";
-  }
-  if (code === 60205 || /landline/i.test(lower)) {
-    return "That number can’t receive SMS. Enter a mobile number.";
-  }
-
-  const detail = [code ? `Twilio ${code}` : `HTTP ${status}`, text.slice(0, 120)].filter(Boolean).join(": ");
-  return detail
-    ? `That code couldn’t be sent (${detail}).`
-    : "That code couldn’t be sent. Check the mobile and try again.";
+  return PUBLIC_SEND_FAILED;
 }
 
 async function twilio(
@@ -176,7 +265,7 @@ async function twilio(
       body,
     });
     const payload = (await response.json().catch(() => null)) as
-      | { status?: string; message?: string; code?: number; more_info?: string }
+      | { status?: string; message?: string; code?: number }
       | null;
     if (!response.ok) {
       console.error("[otp] Twilio Verify failed", {
@@ -187,13 +276,13 @@ async function twilio(
       });
       return {
         ok: false,
-        error: explainTwilioFailure(response.status, payload?.code, payload?.message),
+        error: publicTwilioError(response.status, payload?.code, payload?.message),
       };
     }
     return { ok: true, status: payload?.status };
   } catch (err) {
     console.error("[otp] Twilio Verify request error", err);
-    return { ok: false, error: "The text couldn’t be sent (network error to Twilio). Try again." };
+    return { ok: false, error: PUBLIC_SEND_FAILED };
   }
 }
 
@@ -201,14 +290,15 @@ export async function sendVerification(
   mobile: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   assertSameSiteRequest();
+  const challenge = readChallenge();
+  if ("ok" in challenge) return challenge;
   const phone = toAustralianMobile(mobile);
   if (!phone) return { ok: false, error: "Enter an Australian mobile, like 0412 345 678." };
-  const caller = callerKey();
-  const allowed = allowSend(phone, caller);
+  const allowed = allowSend(phone, challenge.id);
   if (!allowed.ok) return allowed;
   const result = await twilio("/Verifications", new URLSearchParams({ To: phone, Channel: "sms" }));
   if (!result.ok) return result;
-  recordSend(phone, caller);
+  recordSend(phone, challenge.id);
   return { ok: true };
 }
 
@@ -217,11 +307,13 @@ export async function checkVerification(
   code: string,
 ): Promise<{ ok: true; mobile: string } | { ok: false; error: string }> {
   assertSameSiteRequest();
+  const challenge = readChallenge();
+  if ("ok" in challenge) return challenge;
   const phone = toAustralianMobile(mobile);
   const pin = code.replace(/\D/g, "");
   if (!phone) return { ok: false, error: "Enter an Australian mobile, like 0412 345 678." };
   if (pin.length < 4) return { ok: false, error: "Enter the code from the text." };
-  const allowed = allowCheck(phone);
+  const allowed = allowCheck(phone, challenge.id);
   if (!allowed.ok) return allowed;
   const result = await twilio("/VerificationCheck", new URLSearchParams({ To: phone, Code: pin }));
   if (!result.ok) return result;

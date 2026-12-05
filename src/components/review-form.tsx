@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { CalendlyEmbed } from "@/components/calendly-embed";
-import { checkMobileCode, sendMobileCode } from "@/lib/otp";
+import { beginBookingVerification, checkMobileCode, sendMobileCode } from "@/lib/otp";
 
 export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
   if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -78,6 +78,23 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState<"send" | "check" | null>(null);
   const [resendIn, setResendIn] = useState(() => secondsUntil(readSavedMfa()?.resendUntil ?? 0));
+  const [challengeReady, setChallengeReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void beginBookingVerification().then((result) => {
+      if (cancelled) return;
+      if (!result.ok) {
+        setError(result.error);
+        setChallengeReady(false);
+        return;
+      }
+      setChallengeReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     writeSavedMfa({
@@ -178,7 +195,11 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
             Privacy notice
           </Link>
         </p>
-        <button type="submit" className="step-next" disabled={pending !== null || !mobile.trim()}>
+        <button
+          type="submit"
+          className="step-next"
+          disabled={pending !== null || !mobile.trim() || !challengeReady}
+        >
           {pending === "send" ? "Sending…" : "Send code"}
         </button>
       </form>

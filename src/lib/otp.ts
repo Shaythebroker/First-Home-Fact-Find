@@ -6,6 +6,12 @@ function readField(input: unknown, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Open a short-lived booking challenge cookie before SMS (not a user login). */
+export const beginBookingVerification = createServerFn({ method: "POST" }).handler(async () => {
+  const { issueBookingChallenge } = await import("./otp.server.ts");
+  return issueBookingChallenge();
+});
+
 export const sendMobileCode = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => ({ mobile: readField(input, "mobile") }))
   .handler(async ({ data }) => {
