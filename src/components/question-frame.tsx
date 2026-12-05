@@ -13,7 +13,7 @@ export function QuestionFrame({
   footer,
 }: {
   step: number;
-  title: string;
+  title: ReactNode;
   lede: string;
   /** Shown as a floating control from step 2 onward so mobile sliders don’t fight edge-swipe back. */
   backTo?: "/" | "/debts" | "/deposit" | "/result";

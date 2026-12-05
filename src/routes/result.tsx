@@ -18,11 +18,24 @@ function band(low: number, high: number): string {
   return `${formatAud(Math.min(low, high))} – ${formatAud(Math.max(low, high))}`;
 }
 
-function buyBetweenHeadline(low: number, high: number): string {
+function buyBetweenHeadline(low: number, high: number) {
   const min = Math.min(low, high);
   const max = Math.max(low, high);
-  if (min === max) return `You Could Buy a Home for ${formatAud(max)}`;
-  return `You Could Buy a Home Between ${formatAud(min)} & ${formatAud(max)}`;
+  if (min === max) {
+    return (
+      <>
+        You Could Buy a Home for <span className="brand-text">{formatAud(max)}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      You Could Buy a Home Between{" "}
+      <span className="brand-text">
+        {formatAud(min)} - {formatAud(max)}
+      </span>
+    </>
+  );
 }
 
 function ResultStep() {
