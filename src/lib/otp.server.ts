@@ -6,6 +6,7 @@ import { toAustralianMobile } from "@/lib/phone";
 import { assertBookingMutationRequest } from "@/lib/same-site.server";
 
 const CHALLENGE_TTL_MS = 30 * 60 * 1000;
+const VISITOR_TTL_MS = 24 * 60 * 60 * 1000;
 /** Slow automated send bursts that mint a challenge then fire SMS immediately. */
 const MIN_CHALLENGE_AGE_MS = 2_500;
 const MIN_INTERVAL_MS = 60_000;
@@ -14,18 +15,21 @@ const WINDOW_1H_MS = 60 * 60 * 1000;
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
 const RETAIN_MS = 48 * 60 * 60 * 1000;
 
-/** Tight per-visitor caps so one caller cannot exhaust the shared budget. */
-const MAX_PER_IP_CHALLENGE_1H = 3;
-const MAX_PER_IP_SEND_1H = 1;
-const MAX_PER_IP_SEND_24H = 3;
+/**
+ * Per-visitor caps are keyed on a server-signed cookie — never on client IP
+ * headers, which callers can forge or rotate.
+ */
+const MAX_PER_VISITOR_CHALLENGE_1H = 3;
+const MAX_PER_VISITOR_SEND_1H = 1;
+const MAX_PER_VISITOR_SEND_24H = 3;
 const MAX_PER_PHONE_10M = 2;
 const MAX_PER_PHONE_24H = 3;
 const MAX_PER_CHALLENGE_1H = 2;
-/** Global backstops only — per-IP limits trip first for a single visitor. */
-const MAX_GLOBAL_1H = 60;
-const MAX_GLOBAL_24H = 200;
+/** Global backstops if cookies are cleared / rotated. */
+const MAX_GLOBAL_1H = 30;
+const MAX_GLOBAL_24H = 80;
 const MAX_CHECK_PER_PHONE_10M = 5;
-const MAX_CHALLENGE_ISSUES_1H = 100;
+const MAX_CHALLENGE_ISSUES_1H = 40;
 
 const PUBLIC_UNAVAILABLE = "Text verification isn’t available right now. Try again later.";
 const PUBLIC_SEND_FAILED = "That code couldn’t be sent. Try again later.";
@@ -65,21 +69,6 @@ function challengePhoneSubject(challengeId: string, phone: string): string {
   return `c:${challengeId}:${digest(`phone:${phone}`)}`;
 }
 
-function visitorSubject(): string {
-  return `v:${digest(`ip:${visitorIp()}`)}`;
-}
-
-function visitorIp(): string {
-  const request = getRequest();
-  const h = request?.headers;
-  const ip =
-    h?.get("cf-connecting-ip")?.trim() ||
-    h?.get("x-real-ip")?.trim() ||
-    h?.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
-  return ip.toLowerCase();
-}
-
 function lockKey(seed: string): number {
   const hex = createHash("sha256").update(seed).digest();
   return hex.readInt32BE(0);
@@ -103,20 +92,57 @@ function requestIsHttps(): boolean {
   }
 }
 
-/** `__Host-` needs HTTPS; fall back on local HTTP preview. */
-function challengeCookieName(): string {
-  return requestIsHttps() ? "__Host-booking-otp" : "booking-otp";
+function hostCookie(name: string): string {
+  return requestIsHttps() ? `__Host-${name}` : name;
 }
 
-function setChallengeCookie(token: string): void {
+function readHostCookie(name: string): string | undefined {
+  return getCookie(hostCookie(name)) || getCookie(`__Host-${name}`) || getCookie(name);
+}
+
+function setHostCookie(name: string, value: string, maxAgeSec: number): void {
   const secure = requestIsHttps();
-  setCookie(challengeCookieName(), token, {
+  setCookie(hostCookie(name), value, {
     httpOnly: true,
     secure,
     sameSite: "lax",
     path: "/",
-    maxAge: Math.floor(CHALLENGE_TTL_MS / 1000),
+    maxAge: maxAgeSec,
   });
+}
+
+/**
+ * Stable visitor id from a server-signed cookie. Does not read IP headers.
+ * New ids are minted only when the cookie is missing or invalid.
+ */
+function ensureVisitorId(): string {
+  const raw = readHostCookie("booking-vid");
+  if (raw) {
+    const parts = raw.split(".");
+    if (parts.length === 3) {
+      const [id, expRaw, mac] = parts;
+      if (id && expRaw && mac) {
+        const body = `${id}.${expRaw}`;
+        const exp = Number(expRaw);
+        if (safeEqual(sign(body), mac) && Number.isFinite(exp) && Date.now() <= exp) {
+          return id;
+        }
+      }
+    }
+  }
+  const id = randomBytes(16).toString("hex");
+  const exp = Date.now() + VISITOR_TTL_MS;
+  const body = `${id}.${exp}`;
+  setHostCookie("booking-vid", `${body}.${sign(body)}`, Math.floor(VISITOR_TTL_MS / 1000));
+  return id;
+}
+
+function visitorSubject(visitorId: string): string {
+  return `v:${visitorId}`;
+}
+
+function setChallengeCookie(token: string): void {
+  setHostCookie("booking-otp", token, Math.floor(CHALLENGE_TTL_MS / 1000));
 }
 
 async function purgeExpired(sql: Sql): Promise<void> {
@@ -172,14 +198,18 @@ async function boundPhoneHash(sql: Sql, challengeId: string): Promise<string | n
   return subject.slice(prefix.length) || null;
 }
 
-function readChallenge(): { id: string; issuedAt: number } | { ok: false; error: string } {
-  const raw = getCookie(challengeCookieName()) || getCookie("__Host-booking-otp") || getCookie("booking-otp");
+function readChallenge(
+  visitorId: string,
+): { id: string; issuedAt: number } | { ok: false; error: string } {
+  const raw = readHostCookie("booking-otp");
   if (!raw) return { ok: false, error: PUBLIC_SESSION };
   const parts = raw.split(".");
-  if (parts.length !== 3) return { ok: false, error: PUBLIC_SESSION };
-  const [id, expRaw, mac] = parts;
-  if (!id || !expRaw || !mac) return { ok: false, error: PUBLIC_SESSION };
-  const body = `${id}.${expRaw}`;
+  // id.exp.visitorId.mac
+  if (parts.length !== 4) return { ok: false, error: PUBLIC_SESSION };
+  const [id, expRaw, boundVisitor, mac] = parts;
+  if (!id || !expRaw || !boundVisitor || !mac) return { ok: false, error: PUBLIC_SESSION };
+  if (boundVisitor !== visitorId) return { ok: false, error: PUBLIC_SESSION };
+  const body = `${id}.${expRaw}.${boundVisitor}`;
   if (!safeEqual(sign(body), mac)) return { ok: false, error: PUBLIC_SESSION };
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || Date.now() > exp) return { ok: false, error: PUBLIC_SESSION };
@@ -207,12 +237,11 @@ function credentials():
   return { ok: true, sid, token, service };
 }
 
-function publicTwilioError(status: number, code?: number, message?: string): string {
-  const text = message ?? "";
-  if (code === 60200 || code === 21211 || /invalid.*phone|to.*invalid/i.test(text)) {
+function publicTwilioError(status: number, code?: number): string {
+  if (code === 60200 || code === 21211) {
     return "Enter an Australian mobile, like 0412 345 678.";
   }
-  if (code === 60205 || /landline/i.test(text)) {
+  if (code === 60205) {
     return "That number can’t receive texts. Enter a mobile number.";
   }
   if (code === 60203 || status === 429) {
@@ -240,20 +269,22 @@ async function twilio(
       | { status?: string; message?: string; code?: number }
       | null;
     if (!response.ok) {
+      // Never log Twilio's message text — it can include the submitted number.
       console.error("[otp] Twilio Verify failed", {
         httpStatus: response.status,
-        code: payload?.code,
-        message: payload?.message,
+        code: payload?.code ?? null,
         path,
       });
       return {
         ok: false,
-        error: publicTwilioError(response.status, payload?.code, payload?.message),
+        error: publicTwilioError(response.status, payload?.code),
       };
     }
     return { ok: true, status: payload?.status };
   } catch (err) {
-    console.error("[otp] Twilio Verify request error", err);
+    console.error("[otp] Twilio Verify request error", {
+      name: err instanceof Error ? err.name : "Error",
+    });
     return { ok: false, error: PUBLIC_SEND_FAILED };
   }
 }
@@ -265,14 +296,15 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
   } catch {
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
-  const visitor = visitorSubject();
+  const visitorId = ensureVisitorId();
+  const visitor = visitorSubject(visitorId);
   try {
     return await withTransaction(async (sql) => {
       await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`challenge:${visitor}`)]);
       await purgeExpired(sql);
 
-      const ipHour = await countEvents(sql, "challenge_v", visitor, WINDOW_1H_MS);
-      if (ipHour >= MAX_PER_IP_CHALLENGE_1H) {
+      const visitorHour = await countEvents(sql, "challenge_v", visitor, WINDOW_1H_MS);
+      if (visitorHour >= MAX_PER_VISITOR_CHALLENGE_1H) {
         return { ok: false, error: PUBLIC_TOO_MANY };
       }
       const issued = await countEvents(sql, "challenge", null, WINDOW_1H_MS);
@@ -282,7 +314,7 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
 
       const id = randomBytes(16).toString("hex");
       const exp = Date.now() + CHALLENGE_TTL_MS;
-      const body = `${id}.${exp}`;
+      const body = `${id}.${exp}.${visitorId}`;
       const token = `${body}.${sign(body)}`;
       await recordEvent(sql, "challenge", id);
       await recordEvent(sql, "challenge_v", visitor);
@@ -290,7 +322,9 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
       return { ok: true };
     });
   } catch (err) {
-    console.error("[otp] challenge issue failed", err);
+    console.error("[otp] challenge issue failed", {
+      name: err instanceof Error ? err.name : "Error",
+    });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
 }
@@ -307,7 +341,8 @@ export async function sendVerification(
   } catch {
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
-  const challenge = readChallenge();
+  const visitorId = ensureVisitorId();
+  const challenge = readChallenge(visitorId);
   if ("ok" in challenge) return challenge;
   if (Date.now() - challenge.issuedAt < MIN_CHALLENGE_AGE_MS) {
     return { ok: false, error: PUBLIC_TOO_FAST };
@@ -317,7 +352,7 @@ export async function sendVerification(
 
   const phoneKey = phoneSubject(phone);
   const challengePhoneKey = challengePhoneSubject(challenge.id, phone);
-  const visitor = visitorSubject();
+  const visitor = visitorSubject(visitorId);
   const phoneHash = digest(`phone:${phone}`);
 
   try {
@@ -352,9 +387,9 @@ export async function sendVerification(
         return { ok: false as const, error: PUBLIC_TOO_MANY };
       }
 
-      const ip1h = await countEvents(sql, "send_v", visitor, WINDOW_1H_MS);
-      const ip24h = await countEvents(sql, "send_v", visitor, WINDOW_24H_MS);
-      if (ip1h >= MAX_PER_IP_SEND_1H || ip24h >= MAX_PER_IP_SEND_24H) {
+      const visitor1h = await countEvents(sql, "send_v", visitor, WINDOW_1H_MS);
+      const visitor24h = await countEvents(sql, "send_v", visitor, WINDOW_24H_MS);
+      if (visitor1h >= MAX_PER_VISITOR_SEND_1H || visitor24h >= MAX_PER_VISITOR_SEND_24H) {
         return { ok: false as const, error: PUBLIC_TOO_MANY };
       }
 
@@ -377,7 +412,9 @@ export async function sendVerification(
     if (!result.ok) return result;
     return { ok: true };
   } catch (err) {
-    console.error("[otp] sendVerification failed", err);
+    console.error("[otp] sendVerification failed", {
+      name: err instanceof Error ? err.name : "Error",
+    });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
 }
@@ -391,7 +428,8 @@ export async function checkVerification(
   } catch {
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
-  const challenge = readChallenge();
+  const visitorId = ensureVisitorId();
+  const challenge = readChallenge(visitorId);
   if ("ok" in challenge) return challenge;
   const phone = toAustralianMobile(mobile);
   const pin = code.replace(/\D/g, "");
@@ -424,7 +462,9 @@ export async function checkVerification(
     if (result.status !== "approved") return { ok: false, error: "That code didn’t match. Try again." };
     return { ok: true, mobile: phone };
   } catch (err) {
-    console.error("[otp] checkVerification failed", err);
+    console.error("[otp] checkVerification failed", {
+      name: err instanceof Error ? err.name : "Error",
+    });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
 }
