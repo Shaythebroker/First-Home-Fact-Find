@@ -7,11 +7,11 @@ const MIN_INTERVAL_MS = 60_000;
 const WINDOW_10M_MS = 10 * 60 * 1000;
 const WINDOW_1H_MS = 60 * 60 * 1000;
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
-const MAX_PER_PHONE_10M = 3;
-const MAX_PER_PHONE_24H = 5;
-const MAX_PER_IP_1H = 8;
-const MAX_GLOBAL_1H = 30;
-const MAX_CHECK_PER_PHONE_10M = 8;
+const MAX_PER_PHONE_10M = 2;
+const MAX_PER_PHONE_24H = 4;
+const MAX_PER_IP_1H = 5;
+const MAX_GLOBAL_1H = 20;
+const MAX_CHECK_PER_PHONE_10M = 6;
 
 type Bucket = { times: number[] };
 

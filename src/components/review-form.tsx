@@ -27,7 +27,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   const [verified, setVerified] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<"send" | "check" | null>(null);
   const [resendIn, setResendIn] = useState(0);
 
   useEffect(() => {
@@ -38,11 +38,11 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
 
   async function sendCode(event?: FormEvent) {
     event?.preventDefault();
-    if (codeSent && resendIn > 0) return;
-    setPending(true);
+    if (resendIn > 0 || pending) return;
+    setPending("send");
     setError("");
     const result = await sendMobileCode({ data: { mobile } });
-    setPending(false);
+    setPending(null);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -53,10 +53,11 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
 
   async function verifyCode(event: FormEvent) {
     event.preventDefault();
-    setPending(true);
+    if (pending) return;
+    setPending("check");
     setError("");
     const result = await checkMobileCode({ data: { mobile, code } });
-    setPending(false);
+    setPending(null);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -74,13 +75,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
             Privacy notice
           </Link>
         </p>
-        <CalendlyEmbed mobile={verified} onBooked={onBooked} />
+        <CalendlyEmbed onBooked={onBooked} />
       </div>
     );
   }
 
   return (
-    <form className="grid gap-4" onSubmit={codeSent ? verifyCode : sendCode} noValidate>
+    <form className="grid gap-4" onSubmit={verifyCode} noValidate>
       <div>
         <label htmlFor="verify-mobile" className="text-sm font-medium">
           Mobile
@@ -91,35 +92,39 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           autoComplete="tel"
           placeholder="0412 345 678"
           value={mobile}
-          disabled={codeSent}
           onChange={(event) => setMobile(event.target.value)}
-          className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy disabled:opacity-70"
+          className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
+        />
+        <button
+          type="button"
+          onClick={() => sendCode()}
+          disabled={pending !== null || resendIn > 0 || !mobile.trim()}
+          className="mt-2 text-sm font-semibold underline disabled:no-underline disabled:opacity-60"
+        >
+          {pending === "send"
+            ? "Sending…"
+            : resendIn > 0
+              ? `Send another code in ${resendIn}s`
+              : codeSent
+                ? "Send another code"
+                : "Send code"}
+        </button>
+      </div>
+      <div>
+        <label htmlFor="verify-code" className="text-sm font-medium">
+          Code from the text
+        </label>
+        <input
+          id="verify-code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={8}
+          placeholder="Enter the code we text you"
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+          className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
         />
       </div>
-      {codeSent ? (
-        <div>
-          <label htmlFor="verify-code" className="text-sm font-medium">
-            Code from the text
-          </label>
-          <input
-            id="verify-code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={8}
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
-          />
-          <button
-            type="button"
-            onClick={() => sendCode()}
-            disabled={pending || resendIn > 0}
-            className="mt-2 text-sm font-semibold underline disabled:no-underline disabled:opacity-60"
-          >
-            {resendIn > 0 ? `Send another code in ${resendIn}s` : "Send another code"}
-          </button>
-        </div>
-      ) : null}
       {error ? <p className="text-sm text-negative">{error}</p> : null}
       <p className="text-sm leading-relaxed text-muted">
         We’ll text a code to check this mobile before the calendar opens. Booking does not add you to a marketing
@@ -128,8 +133,8 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           Privacy notice
         </Link>
       </p>
-      <button type="submit" className="step-next" disabled={pending}>
-        {pending ? "Sending…" : codeSent ? "Check code" : "Send code"}
+      <button type="submit" className="step-next" disabled={pending !== null || !code.trim() || !mobile.trim()}>
+        {pending === "check" ? "Checking…" : "Check code"}
       </button>
     </form>
   );
