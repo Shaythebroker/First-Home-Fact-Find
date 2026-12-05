@@ -1,9 +1,9 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { getCookie, setCookie } from "@tanstack/react-start/server";
-import { assertSameSiteRequest } from "@/lib/auth/isolation.server";
-import { getSql } from "@/lib/db";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
+import { withTransaction, type Sql } from "@/lib/db";
 import { env } from "@/lib/env.server";
 import { toAustralianMobile } from "@/lib/phone";
+import { assertSameSiteRequest } from "@/lib/same-site.server";
 
 const CHALLENGE_COOKIE = "__Host-booking-otp";
 const CHALLENGE_TTL_MS = 30 * 60 * 1000;
@@ -11,20 +11,25 @@ const MIN_INTERVAL_MS = 60_000;
 const WINDOW_10M_MS = 10 * 60 * 1000;
 const WINDOW_1H_MS = 60 * 60 * 1000;
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
+const RETAIN_MS = 48 * 60 * 60 * 1000;
+
+/** Tight per-visitor caps so one caller cannot exhaust the shared budget. */
+const MAX_PER_IP_CHALLENGE_1H = 5;
+const MAX_PER_IP_SEND_1H = 2;
+const MAX_PER_IP_SEND_24H = 4;
 const MAX_PER_PHONE_10M = 2;
 const MAX_PER_PHONE_24H = 3;
-const MAX_PER_CHALLENGE_1H = 3;
-const MAX_GLOBAL_1H = 20;
-const MAX_GLOBAL_24H = 80;
+const MAX_PER_CHALLENGE_1H = 2;
+/** Global backstops only — per-IP limits trip first for a single visitor. */
+const MAX_GLOBAL_1H = 120;
+const MAX_GLOBAL_24H = 400;
 const MAX_CHECK_PER_PHONE_10M = 5;
-const MAX_CHALLENGE_ISSUES_1H = 40;
+const MAX_CHALLENGE_ISSUES_1H = 200;
 
 const PUBLIC_UNAVAILABLE = "Text verification isn’t available right now. Try again later.";
 const PUBLIC_SEND_FAILED = "That code couldn’t be sent. Try again later.";
 const PUBLIC_TOO_MANY = "Too many codes were sent. Try again later.";
 const PUBLIC_SESSION = "This booking step expired. Close and open Book again.";
-
-type Sql = Awaited<ReturnType<typeof getSql>>;
 
 const globalRef = globalThis as typeof globalThis & {
   __bookingOtpSecret__?: string;
@@ -39,6 +44,39 @@ function signingSecret(): string {
 
 function sign(payload: string): string {
   return createHmac("sha256", signingSecret()).update(payload).digest("base64url");
+}
+
+/** HMAC digest for rate-limit subjects — never store raw mobiles. */
+function digest(value: string): string {
+  return createHmac("sha256", signingSecret()).update(value).digest("hex");
+}
+
+function phoneSubject(phone: string): string {
+  return `p:${digest(`phone:${phone}`)}`;
+}
+
+function challengePhoneSubject(challengeId: string, phone: string): string {
+  return `c:${challengeId}:${digest(`phone:${phone}`)}`;
+}
+
+function visitorSubject(): string {
+  return `v:${digest(`ip:${visitorIp()}`)}`;
+}
+
+function visitorIp(): string {
+  const request = getRequest();
+  const h = request?.headers;
+  const ip =
+    h?.get("cf-connecting-ip")?.trim() ||
+    h?.get("x-real-ip")?.trim() ||
+    h?.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown";
+  return ip.toLowerCase();
+}
+
+function lockKey(seed: string): number {
+  const hex = createHash("sha256").update(seed).digest();
+  return hex.readInt32BE(0);
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -56,6 +94,11 @@ function setChallengeCookie(token: string): void {
     path: "/",
     maxAge: Math.floor(CHALLENGE_TTL_MS / 1000),
   });
+}
+
+async function purgeExpired(sql: Sql): Promise<void> {
+  const cutoff = new Date(Date.now() - RETAIN_MS).toISOString();
+  await sql.query("delete from otp_events where created_at < $1::timestamptz", [cutoff]);
 }
 
 async function countEvents(
@@ -94,37 +137,16 @@ async function recordEvent(sql: Sql, kind: string, subject: string): Promise<voi
   await sql.query("insert into otp_events (kind, subject) values ($1, $2)", [kind, subject]);
 }
 
-async function boundPhone(sql: Sql, challengeId: string): Promise<string | null> {
+async function boundPhoneHash(sql: Sql, challengeId: string): Promise<string | null> {
   const rows = await sql.query<{ subject: string }>(
-    "select subject from otp_events where kind = 'send' and subject like $1 order by created_at desc limit 1",
-    [`${challengeId}:%`],
+    "select subject from otp_events where kind = 'send_bind' and subject like $1 order by created_at desc limit 1",
+    [`c:${challengeId}:%`],
   );
   const subject = rows[0]?.subject;
   if (!subject) return null;
-  const phone = subject.slice(challengeId.length + 1);
-  return phone || null;
-}
-
-/** Mint a short-lived booking challenge cookie (not a user login). */
-export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: false; error: string }> {
-  assertSameSiteRequest();
-  try {
-    const sql = await getSql();
-    const issued = await countEvents(sql, "challenge", null, WINDOW_1H_MS);
-    if (issued >= MAX_CHALLENGE_ISSUES_1H) {
-      return { ok: false, error: PUBLIC_TOO_MANY };
-    }
-    const id = randomBytes(16).toString("hex");
-    const exp = Date.now() + CHALLENGE_TTL_MS;
-    const body = `${id}.${exp}`;
-    const token = `${body}.${sign(body)}`;
-    await recordEvent(sql, "challenge", id);
-    setChallengeCookie(token);
-    return { ok: true };
-  } catch (err) {
-    console.error("[otp] challenge issue failed", err);
-    return { ok: false, error: PUBLIC_UNAVAILABLE };
-  }
+  const prefix = `c:${challengeId}:`;
+  if (!subject.startsWith(prefix)) return null;
+  return subject.slice(prefix.length) || null;
 }
 
 function readChallenge(): { id: string } | { ok: false; error: string } {
@@ -139,60 +161,6 @@ function readChallenge(): { id: string } | { ok: false; error: string } {
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || Date.now() > exp) return { ok: false, error: PUBLIC_SESSION };
   return { id };
-}
-
-async function allowSend(
-  sql: Sql,
-  phone: string,
-  challengeId: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const existing = await boundPhone(sql, challengeId);
-  if (existing && existing !== phone) {
-    return { ok: false, error: "Use the same mobile this code was sent to, or change mobile and start again." };
-  }
-
-  const last = await lastEventAt(sql, "send", phone);
-  if (last !== null && Date.now() - last < MIN_INTERVAL_MS) {
-    return { ok: false, error: "Wait a minute before requesting another code." };
-  }
-
-  const phone10m = await countEvents(sql, "send", phone, WINDOW_10M_MS);
-  const phone24h = await countEvents(sql, "send", phone, WINDOW_24H_MS);
-  if (phone10m >= MAX_PER_PHONE_10M || phone24h >= MAX_PER_PHONE_24H) {
-    return { ok: false, error: PUBLIC_TOO_MANY };
-  }
-
-  const challengeRows = await sql.query<{ n: number }>(
-    "select count(*)::int as n from otp_events where kind = 'send' and subject like $1 and created_at >= $2::timestamptz",
-    [`${challengeId}:%`, new Date(Date.now() - WINDOW_1H_MS).toISOString()],
-  );
-  if (Number(challengeRows[0]?.n ?? 0) >= MAX_PER_CHALLENGE_1H) {
-    return { ok: false, error: PUBLIC_TOO_MANY };
-  }
-
-  const global1h = await countEvents(sql, "send", null, WINDOW_1H_MS);
-  const global24h = await countEvents(sql, "send", null, WINDOW_24H_MS);
-  if (global1h >= MAX_GLOBAL_1H || global24h >= MAX_GLOBAL_24H) {
-    return { ok: false, error: PUBLIC_TOO_MANY };
-  }
-
-  return { ok: true };
-}
-
-async function allowCheck(
-  sql: Sql,
-  phone: string,
-  challengeId: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const existing = await boundPhone(sql, challengeId);
-  if (existing && existing !== phone) {
-    return { ok: false, error: "Use the same mobile this code was sent to." };
-  }
-  const checks = await countEvents(sql, "check", phone, WINDOW_10M_MS);
-  if (checks >= MAX_CHECK_PER_PHONE_10M) {
-    return { ok: false, error: PUBLIC_TOO_MANY };
-  }
-  return { ok: true };
 }
 
 function credentials():
@@ -267,6 +235,43 @@ async function twilio(
   }
 }
 
+/** Mint a short-lived booking challenge cookie (not a user login). */
+export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: false; error: string }> {
+  assertSameSiteRequest();
+  const visitor = visitorSubject();
+  try {
+    return await withTransaction(async (sql) => {
+      await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`challenge:${visitor}`)]);
+      await purgeExpired(sql);
+
+      const ipHour = await countEvents(sql, "challenge_v", visitor, WINDOW_1H_MS);
+      if (ipHour >= MAX_PER_IP_CHALLENGE_1H) {
+        return { ok: false, error: PUBLIC_TOO_MANY };
+      }
+      const issued = await countEvents(sql, "challenge", null, WINDOW_1H_MS);
+      if (issued >= MAX_CHALLENGE_ISSUES_1H) {
+        return { ok: false, error: PUBLIC_TOO_MANY };
+      }
+
+      const id = randomBytes(16).toString("hex");
+      const exp = Date.now() + CHALLENGE_TTL_MS;
+      const body = `${id}.${exp}`;
+      const token = `${body}.${sign(body)}`;
+      await recordEvent(sql, "challenge", id);
+      await recordEvent(sql, "challenge_v", visitor);
+      setChallengeCookie(token);
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("[otp] challenge issue failed", err);
+    return { ok: false, error: PUBLIC_UNAVAILABLE };
+  }
+}
+
+/**
+ * Reserve a send slot under lock, then call Twilio. The reservation is recorded
+ * before the paid SMS so parallel requests cannot bypass the counters.
+ */
 export async function sendVerification(
   mobile: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -275,14 +280,67 @@ export async function sendVerification(
   if ("ok" in challenge) return challenge;
   const phone = toAustralianMobile(mobile);
   if (!phone) return { ok: false, error: "Enter an Australian mobile, like 0412 345 678." };
+
+  const phoneKey = phoneSubject(phone);
+  const challengePhoneKey = challengePhoneSubject(challenge.id, phone);
+  const visitor = visitorSubject();
+  const phoneHash = digest(`phone:${phone}`);
+
   try {
-    const sql = await getSql();
-    const allowed = await allowSend(sql, phone, challenge.id);
-    if (!allowed.ok) return allowed;
+    const reserved = await withTransaction(async (sql) => {
+      await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`send:${phoneKey}`)]);
+      await purgeExpired(sql);
+
+      const existingHash = await boundPhoneHash(sql, challenge.id);
+      if (existingHash && existingHash !== phoneHash) {
+        return {
+          ok: false as const,
+          error: "Use the same mobile this code was sent to, or change mobile and start again.",
+        };
+      }
+
+      const last = await lastEventAt(sql, "send", phoneKey);
+      if (last !== null && Date.now() - last < MIN_INTERVAL_MS) {
+        return { ok: false as const, error: "Wait a minute before requesting another code." };
+      }
+
+      const phone10m = await countEvents(sql, "send", phoneKey, WINDOW_10M_MS);
+      const phone24h = await countEvents(sql, "send", phoneKey, WINDOW_24H_MS);
+      if (phone10m >= MAX_PER_PHONE_10M || phone24h >= MAX_PER_PHONE_24H) {
+        return { ok: false as const, error: PUBLIC_TOO_MANY };
+      }
+
+      const challengeRows = await sql.query<{ n: number }>(
+        "select count(*)::int as n from otp_events where kind = 'send_bind' and subject like $1 and created_at >= $2::timestamptz",
+        [`c:${challenge.id}:%`, new Date(Date.now() - WINDOW_1H_MS).toISOString()],
+      );
+      if (Number(challengeRows[0]?.n ?? 0) >= MAX_PER_CHALLENGE_1H) {
+        return { ok: false as const, error: PUBLIC_TOO_MANY };
+      }
+
+      const ip1h = await countEvents(sql, "send_v", visitor, WINDOW_1H_MS);
+      const ip24h = await countEvents(sql, "send_v", visitor, WINDOW_24H_MS);
+      if (ip1h >= MAX_PER_IP_SEND_1H || ip24h >= MAX_PER_IP_SEND_24H) {
+        return { ok: false as const, error: PUBLIC_TOO_MANY };
+      }
+
+      const global1h = await countEvents(sql, "send", null, WINDOW_1H_MS);
+      const global24h = await countEvents(sql, "send", null, WINDOW_24H_MS);
+      if (global1h >= MAX_GLOBAL_1H || global24h >= MAX_GLOBAL_24H) {
+        return { ok: false as const, error: PUBLIC_TOO_MANY };
+      }
+
+      // Reserve before the paid Twilio call so concurrent requests see the slot.
+      await recordEvent(sql, "send", phoneKey);
+      await recordEvent(sql, "send_bind", challengePhoneKey);
+      await recordEvent(sql, "send_v", visitor);
+      return { ok: true as const };
+    });
+
+    if (!reserved.ok) return reserved;
+
     const result = await twilio("/Verifications", new URLSearchParams({ To: phone, Channel: "sms" }));
     if (!result.ok) return result;
-    await recordEvent(sql, "send", phone);
-    await recordEvent(sql, "send", `${challenge.id}:${phone}`);
     return { ok: true };
   } catch (err) {
     console.error("[otp] sendVerification failed", err);
@@ -301,11 +359,28 @@ export async function checkVerification(
   const pin = code.replace(/\D/g, "");
   if (!phone) return { ok: false, error: "Enter an Australian mobile, like 0412 345 678." };
   if (pin.length < 4) return { ok: false, error: "Enter the code from the text." };
+
+  const phoneKey = phoneSubject(phone);
+  const phoneHash = digest(`phone:${phone}`);
+
   try {
-    const sql = await getSql();
-    const allowed = await allowCheck(sql, phone, challenge.id);
+    const allowed = await withTransaction(async (sql) => {
+      await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`check:${phoneKey}`)]);
+      await purgeExpired(sql);
+
+      const existingHash = await boundPhoneHash(sql, challenge.id);
+      if (existingHash && existingHash !== phoneHash) {
+        return { ok: false as const, error: "Use the same mobile this code was sent to." };
+      }
+      const checks = await countEvents(sql, "check", phoneKey, WINDOW_10M_MS);
+      if (checks >= MAX_CHECK_PER_PHONE_10M) {
+        return { ok: false as const, error: PUBLIC_TOO_MANY };
+      }
+      await recordEvent(sql, "check", phoneKey);
+      return { ok: true as const };
+    });
     if (!allowed.ok) return allowed;
-    await recordEvent(sql, "check", phone);
+
     const result = await twilio("/VerificationCheck", new URLSearchParams({ To: phone, Code: pin }));
     if (!result.ok) return result;
     if (result.status !== "approved") return { ok: false, error: "That code didn’t match. Try again." };
