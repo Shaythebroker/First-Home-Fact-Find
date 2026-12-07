@@ -3,12 +3,29 @@ import { pendingMigrations } from "../../scripts/migration-plan.mjs";
 /** Which database backend is active. */
 export type DbSource = "neon" | "pglite";
 
+/**
+ * Resolve a Postgres URL without baking reserved names into the client bundle.
+ * Prefer platform `DATABASE_URL`; also accept `APP_DATABASE_URL` because Grok
+ * Build currently provisions managed Postgres at publish time but may omit
+ * `DATABASE_URL` from the live serverless process (IDs only).
+ */
+export function resolveDatabaseUrl(): string | undefined {
+  if (typeof process === "undefined") return undefined;
+  for (const key of ["DATABASE_URL", "APP_DATABASE_URL", "BOOKING_DATABASE_URL"] as const) {
+    const value = process.env[key]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+/** True when a real Postgres connection string is available at runtime. */
+export function hasPostgresUrl(): boolean {
+  return Boolean(resolveDatabaseUrl());
+}
+
 // An empty/whitespace DATABASE_URL (an easy misconfig in deploy UIs) must mean
 // "unset" — otherwise production would silently run on the PGLite fallback.
-const rawDatabaseUrl =
-  typeof process !== "undefined" ? process.env.DATABASE_URL : undefined;
-const databaseUrl =
-  rawDatabaseUrl && rawDatabaseUrl.trim() ? rawDatabaseUrl : undefined;
+const databaseUrl = resolveDatabaseUrl();
 
 /**
  * Active backend: real **Neon** when `DATABASE_URL` is set (deployed / configured
@@ -99,6 +116,38 @@ function loadMigrationSql(): Record<string, string> {
  * `npm run db:migrate` when DATABASE_URL is only available at runtime, which
  * left otp_events missing and broke booking SMS.
  */
+function migrationText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (
+    value &&
+    typeof value === "object" &&
+    "default" in value &&
+    typeof (value as { default: unknown }).default === "string"
+  ) {
+    return (value as { default: string }).default;
+  }
+  throw new Error("migration SQL is not a string");
+}
+
+async function ensureOtpEventsTable(client: {
+  query: (text: string) => Promise<unknown>;
+}): Promise<void> {
+  await client.query(`
+    create table if not exists otp_events (
+      id bigserial primary key,
+      kind text not null,
+      subject text not null,
+      created_at timestamptz not null default now()
+    )
+  `);
+  await client.query(
+    `create index if not exists otp_events_kind_subject_created_idx on otp_events (kind, subject, created_at desc)`,
+  );
+  await client.query(
+    `create index if not exists otp_events_kind_created_idx on otp_events (kind, created_at desc)`,
+  );
+}
+
 async function migrateNeonPool(pool: import("pg").Pool): Promise<void> {
   const client = await pool.connect();
   try {
@@ -108,10 +157,16 @@ async function migrateNeonPool(pool: import("pg").Pool): Promise<void> {
     const doneRows = await client.query<{ name: string }>("select name from _migrations");
     const done = doneRows.rows.map((r) => r.name);
     const migrations = loadMigrationSql();
-    for (const { name, path } of pendingMigrations(Object.keys(migrations), done)) {
+    const pending = pendingMigrations(Object.keys(migrations), done);
+    if (pending.length === 0 && Object.keys(migrations).length === 0) {
+      console.warn("[db] no migrations/*.sql in server bundle — ensuring otp_events directly");
+      await ensureOtpEventsTable(client);
+      return;
+    }
+    for (const { name, path } of pending) {
       try {
         await client.query("begin");
-        await client.query(migrations[path]);
+        await client.query(migrationText(migrations[path]));
         await client.query("insert into _migrations (name) values ($1)", [name]);
         await client.query("commit");
         console.info("[db] applied migration", name);
@@ -124,6 +179,8 @@ async function migrateNeonPool(pool: import("pg").Pool): Promise<void> {
         throw err;
       }
     }
+    // Always idempotently ensure OTP schema even if an older DB skipped files.
+    await ensureOtpEventsTable(client);
   } finally {
     client.release();
   }
@@ -133,11 +190,13 @@ function createNeonSql(): Promise<Sql> {
   globalRef.__pgSqlPromise__ ??= (async () => {
     // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
     // pooled endpoint. One pool per process; warm serverless instances reuse it.
+    const url = resolveDatabaseUrl();
+    if (!url) throw new Error("Postgres URL is not configured");
     const { Pool, types } = await import("pg");
     types.setTypeParser(OID_INT8, Number);
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
-    const pool = new Pool({ connectionString: databaseUrl });
+    const pool = new Pool({ connectionString: url });
     globalRef.__pgPool__ = pool;
     await migrateNeonPool(pool);
     return toSql(async <T>(text: string, params: unknown[]) => {

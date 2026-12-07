@@ -1,7 +1,15 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
-import { withTransaction, type Sql } from "@/lib/db";
+import { hasPostgresUrl } from "@/lib/db";
 import { env, isWorkspacePreview } from "@/lib/env.server";
+import {
+  boundPhoneHash,
+  countEvents,
+  lastEventAt,
+  purgeExpired,
+  recordEvent,
+  withOtpStore,
+} from "@/lib/otp-events.server";
 import { toAustralianMobile } from "@/lib/phone";
 import { assertBookingMutationRequest } from "@/lib/same-site.server";
 
@@ -13,7 +21,6 @@ const MIN_INTERVAL_MS = 60_000;
 const WINDOW_10M_MS = 10 * 60 * 1000;
 const WINDOW_1H_MS = 60 * 60 * 1000;
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
-const RETAIN_MS = 48 * 60 * 60 * 1000;
 
 /**
  * Per-visitor caps are keyed on a server-signed cookie — never on client IP
@@ -67,11 +74,6 @@ function phoneSubject(phone: string): string {
 
 function challengePhoneSubject(challengeId: string, phone: string): string {
   return `c:${challengeId}:${digest(`phone:${phone}`)}`;
-}
-
-function lockKey(seed: string): number {
-  const hex = createHash("sha256").update(seed).digest();
-  return hex.readInt32BE(0);
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -143,59 +145,6 @@ function visitorSubject(visitorId: string): string {
 
 function setChallengeCookie(token: string): void {
   setHostCookie("booking-otp", token, Math.floor(CHALLENGE_TTL_MS / 1000));
-}
-
-async function purgeExpired(sql: Sql): Promise<void> {
-  const cutoff = new Date(Date.now() - RETAIN_MS).toISOString();
-  await sql.query("delete from otp_events where created_at < $1::timestamptz", [cutoff]);
-}
-
-async function countEvents(
-  sql: Sql,
-  kind: string,
-  subject: string | null,
-  sinceMs: number,
-): Promise<number> {
-  const since = new Date(Date.now() - sinceMs).toISOString();
-  if (subject) {
-    const rows = await sql.query<{ n: number }>(
-      "select count(*)::int as n from otp_events where kind = $1 and subject = $2 and created_at >= $3::timestamptz",
-      [kind, subject, since],
-    );
-    return Number(rows[0]?.n ?? 0);
-  }
-  const rows = await sql.query<{ n: number }>(
-    "select count(*)::int as n from otp_events where kind = $1 and created_at >= $2::timestamptz",
-    [kind, since],
-  );
-  return Number(rows[0]?.n ?? 0);
-}
-
-async function lastEventAt(sql: Sql, kind: string, subject: string): Promise<number | null> {
-  const rows = await sql.query<{ created_at: string }>(
-    "select created_at from otp_events where kind = $1 and subject = $2 order by created_at desc limit 1",
-    [kind, subject],
-  );
-  const raw = rows[0]?.created_at;
-  if (!raw) return null;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-async function recordEvent(sql: Sql, kind: string, subject: string): Promise<void> {
-  await sql.query("insert into otp_events (kind, subject) values ($1, $2)", [kind, subject]);
-}
-
-async function boundPhoneHash(sql: Sql, challengeId: string): Promise<string | null> {
-  const rows = await sql.query<{ subject: string }>(
-    "select subject from otp_events where kind = 'send_bind' and subject like $1 order by created_at desc limit 1",
-    [`c:${challengeId}:%`],
-  );
-  const subject = rows[0]?.subject;
-  if (!subject) return null;
-  const prefix = `c:${challengeId}:`;
-  if (!subject.startsWith(prefix)) return null;
-  return subject.slice(prefix.length) || null;
 }
 
 function readChallenge(
@@ -299,17 +248,16 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
   try {
     const visitorId = ensureVisitorId();
     const visitor = visitorSubject(visitorId);
-    return await withTransaction(async (sql) => {
-      await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`challenge:${visitor}`)]);
+    const result = await withOtpStore(`challenge:${visitor}`, async (sql) => {
       await purgeExpired(sql);
 
       const visitorHour = await countEvents(sql, "challenge_v", visitor, WINDOW_1H_MS);
       if (visitorHour >= MAX_PER_VISITOR_CHALLENGE_1H) {
-        return { ok: false, error: PUBLIC_TOO_MANY };
+        return { ok: false as const, error: PUBLIC_TOO_MANY };
       }
       const issued = await countEvents(sql, "challenge", null, WINDOW_1H_MS);
       if (issued >= MAX_CHALLENGE_ISSUES_1H) {
-        return { ok: false, error: PUBLIC_TOO_MANY };
+        return { ok: false as const, error: PUBLIC_TOO_MANY };
       }
 
       const id = randomBytes(16).toString("hex");
@@ -318,15 +266,20 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
       const token = `${body}.${sign(body)}`;
       await recordEvent(sql, "challenge", id);
       await recordEvent(sql, "challenge_v", visitor);
-      setChallengeCookie(token);
-      return { ok: true };
+      return { ok: true as const, token };
     });
+
+    if (!result.ok) return result;
+    // Set cookie after the store work so headers stay writable post-await.
+    setChallengeCookie(result.token);
+    return { ok: true };
   } catch (err) {
     const pg = err as { code?: string; message?: string };
     console.error("[otp] challenge issue failed", {
       name: err instanceof Error ? err.name : "Error",
       code: typeof pg.code === "string" ? pg.code : null,
       message: err instanceof Error ? err.message.slice(0, 160) : "Error",
+      postgres: hasPostgresUrl(),
     });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
@@ -359,8 +312,7 @@ export async function sendVerification(
   const phoneHash = digest(`phone:${phone}`);
 
   try {
-    const reserved = await withTransaction(async (sql) => {
-      await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`send:${phoneKey}`)]);
+    const reserved = await withOtpStore(`send:${phoneKey}`, async (sql) => {
       await purgeExpired(sql);
 
       const existingHash = await boundPhoneHash(sql, challenge.id);
@@ -417,6 +369,7 @@ export async function sendVerification(
   } catch (err) {
     console.error("[otp] sendVerification failed", {
       name: err instanceof Error ? err.name : "Error",
+      postgres: hasPostgresUrl(),
     });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
@@ -443,8 +396,7 @@ export async function checkVerification(
   const phoneHash = digest(`phone:${phone}`);
 
   try {
-    const allowed = await withTransaction(async (sql) => {
-      await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`check:${phoneKey}`)]);
+    const allowed = await withOtpStore(`check:${phoneKey}`, async (sql) => {
       await purgeExpired(sql);
 
       const existingHash = await boundPhoneHash(sql, challenge.id);
@@ -467,6 +419,7 @@ export async function checkVerification(
   } catch (err) {
     console.error("[otp] checkVerification failed", {
       name: err instanceof Error ? err.name : "Error",
+      postgres: hasPostgresUrl(),
     });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }

@@ -27,4 +27,5 @@ Open the URL printed in the terminal (defaults to port `3847`).
 
 - Answers stay in the browser (`localStorage`) for this session of the flow.
 - Auth is off by default (see `.grok/app-env.json`).
-- Without `DATABASE_URL`, the app uses embedded PGLite for any server-side persistence.
+- Without `DATABASE_URL` (or `APP_DATABASE_URL`), the app uses embedded PGLite for general persistence. Booking SMS MFA rate limits fall back to process memory so text verification still works when managed Postgres is not injected into the live runtime.
+- Booking SMS needs bound secrets: `BOOKING_OTP_SECRET`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`.
