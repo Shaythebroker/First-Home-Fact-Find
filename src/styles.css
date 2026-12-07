@@ -220,16 +220,46 @@
     padding-bottom: 2rem;
   }
 
+  .question-page-brand-label {
+    font-size: 0.875rem;
+  }
+
+  .question-progress-label {
+    font-size: 0.875rem;
+  }
+
   .question-frame-title {
     margin-top: 1.5rem;
+    font-size: 2.25rem;
+    line-height: 1.05;
   }
 
   .question-frame-lede {
     margin-top: 0.75rem;
+    font-size: 1.125rem;
   }
 
   .question-frame-fields {
     margin-top: 2rem;
+  }
+
+  .question-privacy {
+    font-size: 0.875rem;
+  }
+
+  @media (min-width: 768px) {
+    .question-page-brand-label,
+    .question-progress-label {
+      font-size: 1rem;
+    }
+
+    .question-frame-title {
+      font-size: 3rem;
+    }
+
+    .question-frame-lede {
+      font-size: 1.25rem;
+    }
   }
 
   @media (min-width: 640px) {
@@ -558,10 +588,13 @@
     }
   }
 
-  .question-title-hero {
-    font-size: clamp(2.55rem, 8vw, 3.35rem);
-    line-height: 1.02;
-    letter-spacing: -0.045em;
+  /* Mobile/tablet hero only — desktop size is set in the unlayered block below. */
+  @media (max-width: 1023px) {
+    .question-title-hero {
+      font-size: clamp(2.55rem, 8vw, 3.35rem);
+      line-height: 1.02;
+      letter-spacing: -0.045em;
+    }
   }
 
   .income-range::-webkit-slider-runnable-track {
@@ -1304,5 +1337,65 @@
     .topic::details-content {
       transition: none;
     }
+  }
+}
+
+/*
+ * Unlayered desktop type — must sit outside @layer so it beats Tailwind
+ * utility classes like text-sm / text-lg on form fields.
+ */
+@media (min-width: 1024px) {
+  .question-shell {
+    font-size: clamp(1.12rem, 0.82rem + 0.35vw + 0.95vh, 1.65rem);
+  }
+
+  .question-page-brand-label {
+    font-size: clamp(1rem, 0.9rem + 0.45vh, 1.2rem);
+  }
+
+  .question-progress-label {
+    font-size: clamp(1.05rem, 0.9rem + 0.55vh, 1.3rem);
+  }
+
+  .question-frame-title {
+    font-size: clamp(2.85rem, 1.85rem + 0.9vw + 2.3vh, 4.75rem);
+    line-height: 1.04;
+  }
+
+  .question-title-hero {
+    font-size: clamp(3.05rem, 2rem + 1vw + 2.5vh, 5.1rem);
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+  }
+
+  .question-frame-lede {
+    font-size: clamp(1.28rem, 1.05rem + 0.25vw + 0.8vh, 1.85rem);
+    line-height: 1.45;
+  }
+
+  .question-frame-fields .text-sm,
+  .question-frame-footer .text-sm,
+  .question-privacy {
+    font-size: clamp(1.05rem, 0.9rem + 0.55vh, 1.3rem);
+    line-height: 1.45;
+  }
+
+  .question-frame-fields label,
+  .question-frame-fields .text-lg {
+    font-size: clamp(1.15rem, 1rem + 0.65vh, 1.45rem);
+  }
+
+  .step-next {
+    font-size: clamp(1.15rem, 1rem + 0.2vw + 0.6vh, 1.45rem);
+  }
+
+  .dependant-bar button {
+    font-size: clamp(0.95rem, 0.8rem + 0.15vw + 0.5vh, 1.2rem);
+  }
+}
+
+@media (min-width: 1440px) {
+  .question-shell {
+    font-size: clamp(1.2rem, 0.9rem + 0.3vw + 1.05vh, 1.75rem);
   }
 }

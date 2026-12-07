@@ -28,7 +28,7 @@ export function QuestionFrame({
     <main className="question-shell min-h-screen bg-paper text-ink">
       <header className="question-page-header">
         <div className="question-page-brand">
-          <p className="text-sm font-medium text-ink md:text-base">Powered by</p>
+          <p className="question-page-brand-label font-medium text-ink">Powered by</p>
           <img src="/simpli-logo.png?v=plain" alt="Simpli Finance" className="h-7 w-auto md:h-8" />
         </div>
       </header>
@@ -42,7 +42,7 @@ export function QuestionFrame({
             />
           ))}
         </div>
-        <p className="question-progress-label mt-3 text-sm font-medium text-muted md:text-base">
+        <p className="question-progress-label mt-3 font-medium text-muted">
           Step {step} of {STEPS.length}
         </p>
       </div>
@@ -51,7 +51,7 @@ export function QuestionFrame({
         <div className="question-frame-main">
           <h1
             className={[
-              "question-frame-title font-display text-4xl font-extrabold leading-[1.05] tracking-tight md:text-5xl",
+              "question-frame-title font-display font-extrabold tracking-tight",
               titleClassName,
             ]
               .filter(Boolean)
@@ -59,16 +59,14 @@ export function QuestionFrame({
           >
             {title}
           </h1>
-          <p className="question-frame-lede text-lg leading-relaxed text-pretty text-muted md:text-xl">
-            {lede}
-          </p>
+          <p className="question-frame-lede leading-relaxed text-pretty text-muted">{lede}</p>
 
           <div className="question-frame-fields flex flex-col gap-6 md:gap-7">{children}</div>
         </div>
 
         <div className="question-frame-footer">
           {footer}
-          <p className="mt-8 text-sm text-muted">
+          <p className="question-privacy mt-8 text-muted">
             <Link
               to="/privacy"
               className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2"
