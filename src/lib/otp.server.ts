@@ -296,9 +296,9 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
   } catch {
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
-  const visitorId = ensureVisitorId();
-  const visitor = visitorSubject(visitorId);
   try {
+    const visitorId = ensureVisitorId();
+    const visitor = visitorSubject(visitorId);
     return await withTransaction(async (sql) => {
       await sql.query("select pg_advisory_xact_lock($1)", [lockKey(`challenge:${visitor}`)]);
       await purgeExpired(sql);
@@ -324,6 +324,7 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
   } catch (err) {
     console.error("[otp] challenge issue failed", {
       name: err instanceof Error ? err.name : "Error",
+      message: err instanceof Error ? err.message.slice(0, 120) : "Error",
     });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }

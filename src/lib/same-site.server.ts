@@ -34,6 +34,11 @@ function normalizeHost(host: string): string {
   return lower;
 }
 
+/** Public Grok Build app hosts — Origin may not match an internal edge Host. */
+function isDeployedAppHost(host: string): boolean {
+  return host === "apps.grok.bot" || host.endsWith(".apps.grok.bot");
+}
+
 /** Reject scripted cross-site / sibling requests (shared helper). */
 export function assertSameSiteRequest(): void {
   const request = getRequest();
@@ -62,18 +67,21 @@ export function assertSameSiteRequest(): void {
 }
 
 /**
- * Gate paid SMS / booking mutations: require a matching browser Origin and
- * reject clearly cross-site Fetch-Metadata. Allows `same-origin` and
- * `same-site` (and missing site when Origin matches) so legitimate app fetches
- * are not blocked by proxy/header quirks.
+ * Gate paid SMS / booking mutations: reject clearly cross-site Fetch-Metadata
+ * and require a browser Origin. Host / x-forwarded-host on the Grok app edge
+ * can differ from the public Origin, so same-origin Sec-Fetch and deployed
+ * `*.apps.grok.bot` Origins are accepted without a Host string match.
  */
 export function assertBookingMutationRequest(): void {
   const request = getRequest();
   if (!request) throw new CrossSiteRequestError();
 
   const h = request.headers;
-  const site = h.get("sec-fetch-site");
+  const site = (h.get("sec-fetch-site") || "").toLowerCase();
   if (site === "cross-site") throw new CrossSiteRequestError();
+
+  // Browser-attested same-origin is enough even when edge Host is rewritten.
+  if (site === "same-origin") return;
 
   const origin = h.get("origin");
   if (!origin) throw new CrossSiteRequestError();
@@ -88,7 +96,15 @@ export function assertBookingMutationRequest(): void {
   } catch {
     // ignore bad request URL
   }
-  if (![...hosts].some((host) => host === fromOrigin)) {
-    throw new CrossSiteRequestError();
-  }
+  if ([...hosts].some((host) => host === fromOrigin)) return;
+
+  // Edge Host is often an internal name while Origin stays on the public app URL.
+  if (isDeployedAppHost(fromOrigin)) return;
+
+  console.error("[otp] booking origin mismatch", {
+    origin: fromOrigin,
+    hosts: [...hosts],
+    site: site || null,
+  });
+  throw new CrossSiteRequestError();
 }
