@@ -161,8 +161,13 @@ function ResultStep() {
       }
     >
       {shortOfFive ? null : (
-        <button type="button" className="step-next" onClick={() => setReviewOpen(true)}>
-          Book My Free Review
+        <button
+          type="button"
+          className="step-next step-next-shine booking-cta"
+          onClick={() => setReviewOpen(true)}
+        >
+          <span className="step-next-shine-glint" aria-hidden="true" />
+          <span>Book My Free Review</span>
         </button>
       )}
       {shortOfFive ? (

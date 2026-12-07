@@ -1138,6 +1138,20 @@
     box-shadow: none;
   }
 
+  /* Final-page booking CTA — larger tap target and label than step Next buttons. */
+  .booking-cta {
+    min-height: 4rem;
+    font-size: 1.2rem;
+    letter-spacing: -0.035em;
+  }
+
+  @media (min-width: 1024px) {
+    .booking-cta {
+      min-height: clamp(4.25rem, 3.2rem + 2vh, 5.25rem);
+      font-size: clamp(1.3rem, 1.1rem + 0.25vw + 0.7vh, 1.7rem);
+    }
+  }
+
   /* Real element (not ::after) so iOS/Android keep the sheen running on <button>. */
   .step-next-shine-glint {
     position: absolute;
@@ -1387,6 +1401,11 @@
 
   .step-next {
     font-size: clamp(1.15rem, 1rem + 0.2vw + 0.6vh, 1.45rem);
+  }
+
+  .booking-cta {
+    min-height: clamp(4.35rem, 3.3rem + 2.2vh, 5.4rem);
+    font-size: clamp(1.35rem, 1.15rem + 0.3vw + 0.75vh, 1.8rem);
   }
 
   .dependant-bar button {
