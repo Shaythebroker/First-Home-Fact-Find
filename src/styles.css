@@ -729,6 +729,20 @@
     appearance: none;
   }
 
+  @media (min-width: 1024px) {
+    .duty-state {
+      gap: 0.65rem 0.85rem;
+    }
+
+    .duty-state select {
+      min-height: clamp(2.85rem, 2.3rem + 1.2vh, 3.5rem);
+      min-width: 14rem;
+      padding: 0 2.75rem 0 1.1rem;
+      background-position: right 1rem center;
+      font-size: clamp(1.05rem, 0.9rem + 0.55vh, 1.25rem);
+    }
+  }
+
   .state-bar {
     display: block;
   }
@@ -1406,6 +1420,14 @@
   .booking-cta {
     min-height: clamp(4.35rem, 3.3rem + 2.2vh, 5.4rem);
     font-size: clamp(1.35rem, 1.15rem + 0.3vw + 0.75vh, 1.8rem);
+  }
+
+  .duty-state select {
+    min-height: clamp(3rem, 2.4rem + 1.4vh, 3.75rem);
+    min-width: 15rem;
+    padding: 0 2.9rem 0 1.15rem;
+    background-position: right 1.05rem center;
+    font-size: clamp(1.1rem, 0.95rem + 0.6vh, 1.35rem);
   }
 
   .dependant-bar button {
