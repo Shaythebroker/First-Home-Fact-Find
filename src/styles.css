@@ -220,6 +220,18 @@
     padding-bottom: 2rem;
   }
 
+  .question-frame-title {
+    margin-top: 1.5rem;
+  }
+
+  .question-frame-lede {
+    margin-top: 0.75rem;
+  }
+
+  .question-frame-fields {
+    margin-top: 2rem;
+  }
+
   @media (min-width: 640px) {
     .question-page-header,
     .question-progress,
@@ -245,14 +257,19 @@
     }
   }
 
-  /* Desktop: full-bleed header + progress; centred form keeps the larger type scale. */
+  /* Desktop: full-bleed chrome; form grows with the viewport so it fills width + height. */
   @media (min-width: 1024px) {
     .question-shell {
-      font-size: 1.0625rem;
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      /* Type tracks both width and height so a large monitor isn’t left with a tiny form. */
+      font-size: clamp(1.05rem, 0.7rem + 0.55vw + 0.55vh, 1.4rem);
     }
 
     .question-page-header,
     .question-progress {
+      flex: none;
       max-width: none;
       width: 100%;
       margin-inline: 0;
@@ -260,17 +277,21 @@
     }
 
     .question-page-header {
-      padding-top: 1.5rem;
-      padding-bottom: 0.85rem;
+      padding-top: clamp(0.85rem, 1.6vh, 1.5rem);
+      padding-bottom: clamp(0.45rem, 1vh, 0.85rem);
     }
 
     .question-page-brand img {
-      height: 2.15rem;
+      height: clamp(2rem, 1.5rem + 1vh, 2.4rem);
     }
 
     .question-progress {
       margin-top: 0;
-      padding-bottom: 0.35rem;
+      padding-bottom: clamp(0.2rem, 0.6vh, 0.45rem);
+    }
+
+    .question-progress-label {
+      margin-top: clamp(0.45rem, 1vh, 0.75rem);
     }
 
     .question-progress .step-track {
@@ -278,23 +299,107 @@
     }
 
     .question-progress .step-track span {
-      height: 0.45rem;
+      height: clamp(0.4rem, 0.55vh, 0.55rem);
     }
 
     .question-frame {
-      max-width: 42rem;
-      padding-inline: 2rem;
-      padding-top: 1.75rem;
-      padding-bottom: 4rem;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      width: min(64rem, 88vw);
+      max-width: min(64rem, 88vw);
+      padding-inline: clamp(1.5rem, 3vw, 2.5rem);
+      padding-top: clamp(0.75rem, 2vh, 1.75rem);
+      padding-bottom: clamp(1.25rem, 3vh, 2.75rem);
+    }
+
+    .question-frame-main {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .question-frame-title {
+      margin-top: 0;
+      font-size: clamp(2.55rem, 1.55rem + 1.7vw + 1.4vh, 4.35rem);
+      line-height: 1.04;
     }
 
     .question-title-hero {
-      font-size: clamp(2.85rem, 3.4vw, 3.85rem);
+      font-size: clamp(2.75rem, 1.7rem + 1.9vw + 1.5vh, 4.6rem);
+    }
+
+    .question-frame-lede {
+      margin-top: clamp(0.55rem, 1.2vh, 0.9rem);
+      font-size: clamp(1.15rem, 0.95rem + 0.35vw + 0.4vh, 1.55rem);
+      max-width: 52rem;
+    }
+
+    .question-frame-fields {
+      flex: 1 1 auto;
+      margin-top: clamp(1rem, 2.8vh, 2rem);
+      gap: clamp(1.15rem, 3vh, 2.35rem);
+      justify-content: space-evenly;
+    }
+
+    .question-frame-footer {
+      flex: none;
+      margin-top: clamp(0.85rem, 2.5vh, 1.75rem);
+    }
+
+    .question-frame-footer .mt-8 {
+      margin-top: clamp(1rem, 2.8vh, 2rem);
+    }
+
+    .question-frame-footer .mt-3 {
+      margin-top: clamp(0.45rem, 1.2vh, 0.75rem);
     }
 
     .step-next {
-      min-height: 3.75rem;
-      font-size: 1.12rem;
+      min-height: clamp(3.5rem, 2.6rem + 1.4vh, 4.25rem);
+      font-size: clamp(1.05rem, 0.95rem + 0.25vw + 0.25vh, 1.25rem);
+    }
+
+    .dependant-bar button {
+      min-height: clamp(2.75rem, 2.2rem + 1.2vh, 3.4rem);
+      font-size: clamp(0.82rem, 0.7rem + 0.2vw + 0.2vh, 1rem);
+    }
+
+    .amount-range-narrow,
+    .amount-range-narrow-labels {
+      width: 100%;
+      max-width: min(44rem, 100%);
+      margin-inline: auto;
+    }
+  }
+
+  @media (min-width: 1440px) {
+    .question-frame {
+      width: min(72rem, 86vw);
+      max-width: min(72rem, 86vw);
+    }
+
+    .amount-range-narrow,
+    .amount-range-narrow-labels {
+      max-width: min(52rem, 100%);
+    }
+  }
+
+  /* Short desktop windows: keep chrome compact so the form still tries to fit. */
+  @media (min-width: 1024px) and (max-height: 820px) {
+    .question-page-header {
+      padding-top: 0.7rem;
+      padding-bottom: 0.4rem;
+    }
+
+    .question-progress-label {
+      margin-top: 0.35rem;
+    }
+
+    .question-frame-fields {
+      justify-content: flex-start;
+      gap: 1rem;
     }
   }
 
@@ -383,20 +488,15 @@
     pointer-events: none;
   }
 
-  /* Slightly inset on narrow fold cover screens so the thumb clears the bezel. */
-  .amount-range-narrow,
-  .amount-range-narrow-labels {
-    width: calc(100% - 1.5rem);
-    max-width: 20.5rem;
-    margin-right: auto;
-    margin-left: auto;
-  }
-
-  @media (min-width: 1024px) {
+  /* Slightly inset on narrow fold cover screens so the thumb clears the bezel.
+     Desktop width is handled with the question-shell viewport scale above. */
+  @media (max-width: 1023px) {
     .amount-range-narrow,
     .amount-range-narrow-labels {
-      width: calc(100% - 1.25rem);
-      max-width: 28rem;
+      width: calc(100% - 1.5rem);
+      max-width: 20.5rem;
+      margin-right: auto;
+      margin-left: auto;
     }
   }
 

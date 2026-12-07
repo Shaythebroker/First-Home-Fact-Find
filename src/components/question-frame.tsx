@@ -48,25 +48,35 @@ export function QuestionFrame({
       </div>
 
       <div className="question-frame mx-auto flex w-full flex-col">
-        <h1
-          className={[
-            "mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight md:text-5xl",
-            titleClassName,
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {title}
-        </h1>
-        <p className="mt-3 text-lg leading-relaxed text-pretty text-muted md:text-xl">{lede}</p>
+        <div className="question-frame-main">
+          <h1
+            className={[
+              "question-frame-title font-display text-4xl font-extrabold leading-[1.05] tracking-tight md:text-5xl",
+              titleClassName,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            {title}
+          </h1>
+          <p className="question-frame-lede text-lg leading-relaxed text-pretty text-muted md:text-xl">
+            {lede}
+          </p>
 
-        <div className="mt-8 flex flex-col gap-6 md:gap-7">{children}</div>
-        {footer}
-        <p className="mt-8 text-sm text-muted">
-          <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
-            Privacy notice
-          </Link>
-        </p>
+          <div className="question-frame-fields flex flex-col gap-6 md:gap-7">{children}</div>
+        </div>
+
+        <div className="question-frame-footer">
+          {footer}
+          <p className="mt-8 text-sm text-muted">
+            <Link
+              to="/privacy"
+              className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2"
+            >
+              Privacy notice
+            </Link>
+          </p>
+        </div>
       </div>
 
       {backTo && step > 1 ? (
