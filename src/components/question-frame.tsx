@@ -47,42 +47,44 @@ export function QuestionFrame({
         </p>
       </div>
 
-      <div className="question-frame mx-auto flex w-full flex-col">
-        <div className="question-frame-main">
-          <h1
-            className={[
-              "question-frame-title font-display font-extrabold tracking-tight",
-              titleClassName,
-            ]
-              .filter(Boolean)
-              .join(" ")}
-          >
-            {title}
-          </h1>
-          <p className="question-frame-lede leading-relaxed text-pretty text-muted">{lede}</p>
+      <div className="question-frame-wrap">
+        {backTo && step > 1 ? (
+          <Link to={backTo} className="floating-back" aria-label={backLabel}>
+            <ArrowLeft className="size-5" aria-hidden="true" />
+            <span>{backLabel}</span>
+          </Link>
+        ) : null}
 
-          <div className="question-frame-fields flex flex-col gap-6 md:gap-7">{children}</div>
-        </div>
-
-        <div className="question-frame-footer">
-          {footer}
-          <p className="question-privacy mt-8 text-muted">
-            <Link
-              to="/privacy"
-              className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2"
+        <div className="question-frame mx-auto flex w-full flex-col">
+          <div className="question-frame-main">
+            <h1
+              className={[
+                "question-frame-title font-display font-extrabold tracking-tight",
+                titleClassName,
+              ]
+                .filter(Boolean)
+                .join(" ")}
             >
-              Privacy notice
-            </Link>
-          </p>
+              {title}
+            </h1>
+            <p className="question-frame-lede leading-relaxed text-pretty text-muted">{lede}</p>
+
+            <div className="question-frame-fields flex flex-col gap-6 md:gap-7">{children}</div>
+          </div>
+
+          <div className="question-frame-footer">
+            {footer}
+            <p className="question-privacy mt-8 text-muted">
+              <Link
+                to="/privacy"
+                className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2"
+              >
+                Privacy notice
+              </Link>
+            </p>
+          </div>
         </div>
       </div>
-
-      {backTo && step > 1 ? (
-        <Link to={backTo} className="floating-back" aria-label={backLabel}>
-          <ArrowLeft className="size-5" aria-hidden="true" />
-          <span>{backLabel}</span>
-        </Link>
-      ) : null}
     </main>
   );
 }

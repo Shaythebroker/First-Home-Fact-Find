@@ -448,6 +448,40 @@
     }
   }
 
+  .question-frame-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 32rem;
+    margin-inline: auto;
+  }
+
+  @media (min-width: 640px) {
+    .question-frame-wrap {
+      max-width: 32rem;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .question-frame-wrap {
+      max-width: 36rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .question-frame-wrap {
+      width: min(42rem, 78vw);
+      max-width: min(42rem, 78vw);
+    }
+  }
+
+  @media (min-width: 1440px) {
+    .question-frame-wrap {
+      width: min(46rem, 52vw);
+      max-width: min(46rem, 52vw);
+    }
+  }
+
+  /* Mobile: keep back clear of sliders / edge-swipe at the bottom-left. */
   .floating-back {
     position: fixed;
     left: max(1rem, env(safe-area-inset-left));
@@ -472,6 +506,28 @@
 
   .floating-back:hover {
     border-color: #d8d8de;
+  }
+
+  /* Desktop: sit just left of the centred form (clamped so it stays on-screen). */
+  @media (min-width: 1024px) {
+    .floating-back {
+      position: fixed;
+      /* form left − gap − ~button width; never past the safe left gutter */
+      left: max(0.75rem, env(safe-area-inset-left), calc(50% - min(21rem, 39vw) - 8.75rem));
+      top: clamp(7.5rem, 18vh, 12rem);
+      bottom: auto;
+      min-height: 3.25rem;
+      padding: 0.8rem 1.15rem 0.8rem 0.95rem;
+      font-size: 1.05rem;
+      white-space: nowrap;
+    }
+  }
+
+  @media (min-width: 1440px) {
+    .floating-back {
+      left: max(0.75rem, env(safe-area-inset-left), calc(50% - min(23rem, 26vw) - 8.75rem));
+      top: clamp(8rem, 16vh, 13rem);
+    }
   }
 
   .income-range {
