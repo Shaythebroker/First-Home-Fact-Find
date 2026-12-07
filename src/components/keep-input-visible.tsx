@@ -11,6 +11,32 @@ export function KeepInputVisible() {
     let focused: HTMLElement | null = null;
     let frame = 0;
     const settleTimers: number[] = [];
+    const spacerAttr = "data-keep-input-spacer";
+
+    const clearSpacer = () => {
+      document.querySelectorAll(`[${spacerAttr}]`).forEach((node) => node.remove());
+      document.documentElement.style.removeProperty("--keep-input-pad");
+    };
+
+    const ensureScrollRoom = (el: HTMLElement, padBottom: number) => {
+      const doc = document.documentElement;
+      const maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
+      const rect = el.getBoundingClientRect();
+      const needed =
+        window.scrollY + rect.bottom + padBottom - (window.scrollY + window.innerHeight - 8);
+      if (needed <= maxScroll) return;
+
+      let spacer = document.querySelector<HTMLElement>(`[${spacerAttr}]`);
+      if (!spacer) {
+        spacer = document.createElement("div");
+        spacer.setAttribute(spacerAttr, "true");
+        spacer.setAttribute("aria-hidden", "true");
+        spacer.style.cssText = "width:1px;pointer-events:none;flex-shrink:0;";
+        document.body.appendChild(spacer);
+      }
+      const extra = Math.ceil(needed - maxScroll + 24);
+      spacer.style.height = `${Math.max(extra, padBottom)}px`;
+    };
 
     const isField = (node: EventTarget | null): node is HTMLElement => {
       if (!(node instanceof HTMLElement)) return false;
@@ -50,16 +76,21 @@ export function KeepInputVisible() {
       if (!el || document.activeElement !== el) return;
 
       const bounds = visibleBounds();
-      // Leave room above the keypad and below sticky chrome.
+      // Leave room above the keypad so the figure stays readable while typing.
       const padTop = 16;
-      const padBottom = Math.max(72, Math.round(bounds.height * 0.12));
+      const padBottom = Math.max(96, Math.round(bounds.height * 0.18));
+      ensureScrollRoom(el, padBottom);
       const rect = el.getBoundingClientRect();
 
+      // Prefer parking the field in the upper-middle of the visible area.
+      const targetCenter = bounds.top + bounds.height * 0.38;
+      const fieldCenter = (rect.top + rect.bottom) / 2;
       let delta = 0;
-      if (rect.bottom > bounds.bottom - padBottom) {
-        delta = rect.bottom - (bounds.bottom - padBottom);
-      } else if (rect.top < bounds.top + padTop) {
-        delta = rect.top - (bounds.top + padTop);
+      if (rect.bottom > bounds.bottom - padBottom || rect.top < bounds.top + padTop) {
+        delta = fieldCenter - targetCenter;
+      } else if (Math.abs(fieldCenter - targetCenter) > bounds.height * 0.22) {
+        // Field is visible but still low — nudge it up while the keypad is open.
+        if (fieldCenter > targetCenter) delta = fieldCenter - targetCenter;
       }
       if (Math.abs(delta) < 2) return;
 
@@ -98,6 +129,8 @@ export function KeepInputVisible() {
       clearSettleTimers();
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      // Drop the spacer after the keyboard starts closing.
+      window.setTimeout(clearSpacer, 180);
     };
 
     const onViewportChange = () => {
@@ -124,6 +157,7 @@ export function KeepInputVisible() {
       window.removeEventListener("resize", onViewportChange);
       clearSettleTimers();
       if (frame) cancelAnimationFrame(frame);
+      clearSpacer();
     };
   }, []);
 
