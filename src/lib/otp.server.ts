@@ -322,9 +322,11 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
       return { ok: true };
     });
   } catch (err) {
+    const pg = err as { code?: string; message?: string };
     console.error("[otp] challenge issue failed", {
       name: err instanceof Error ? err.name : "Error",
-      message: err instanceof Error ? err.message.slice(0, 120) : "Error",
+      code: typeof pg.code === "string" ? pg.code : null,
+      message: err instanceof Error ? err.message.slice(0, 160) : "Error",
     });
     return { ok: false, error: PUBLIC_UNAVAILABLE };
   }
