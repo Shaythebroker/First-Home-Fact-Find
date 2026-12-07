@@ -24,8 +24,17 @@ export function QuestionFrame({
   children: ReactNode;
   footer: ReactNode;
 }) {
+  const showBack = Boolean(backTo && step > 1);
+
   return (
-    <main className="question-shell min-h-screen bg-paper text-ink">
+    <main
+      className={[
+        "question-shell min-h-screen bg-paper text-ink",
+        showBack ? "question-shell-has-back" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <header className="question-page-header">
         <div className="question-page-brand">
           <p className="question-page-brand-label font-medium text-ink">Powered by</p>
@@ -45,16 +54,15 @@ export function QuestionFrame({
         <p className="question-progress-label mt-3 font-medium text-muted">
           Step {step} of {STEPS.length}
         </p>
-      </div>
-
-      <div className="question-frame-wrap">
-        {backTo && step > 1 ? (
+        {showBack && backTo ? (
           <Link to={backTo} className="floating-back" aria-label={backLabel}>
             <ArrowLeft className="size-5" aria-hidden="true" />
             <span>{backLabel}</span>
           </Link>
         ) : null}
+      </div>
 
+      <div className="question-frame-wrap">
         <div className="question-frame mx-auto flex w-full flex-col">
           <div className="question-frame-main">
             <h1
