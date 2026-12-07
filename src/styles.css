@@ -56,6 +56,14 @@
     outline-offset: 2px;
   }
 
+  /* Leave room above the soft keyboard when mobile focus scrolls a field into view. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+  textarea,
+  select {
+    scroll-margin-top: 1.25rem;
+    scroll-margin-bottom: 7.5rem;
+  }
+
   ::selection {
     color: #1d1d1f;
     background: #ffd0e4;

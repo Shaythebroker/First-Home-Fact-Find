@@ -1,4 +1,5 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { KeepInputVisible } from "@/components/keep-input-visible";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
@@ -8,7 +9,11 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      // interactive-widget helps Chrome Android shrink the layout when the keypad opens.
+      {
+        name: "viewport",
+        content: "width=device-width, initial-scale=1, interactive-widget=resizes-content",
+      },
       { title: APP_NAME },
       { name: "description", content: "Estimate how much an Australian first home buyer could borrow. Indicative only — not a loan offer or pre-approval." },
       { name: "theme-color", content: "#111111" },
@@ -33,6 +38,7 @@ export const Route = createRootRoute({
       </head>
       <body>
         <PreviewHostBridge />
+        <KeepInputVisible />
         <Outlet />
         <Scripts />
       </body>
