@@ -192,6 +192,26 @@
     touch-action: pan-y;
   }
 
+  /* Desktop: wider column + slight type scale so the flow isn’t tiny on a PC. */
+  @media (min-width: 1024px) {
+    .question-shell {
+      font-size: 1.0625rem;
+    }
+
+    .question-frame {
+      max-width: 42rem;
+    }
+
+    .question-title-hero {
+      font-size: clamp(2.85rem, 3.4vw, 3.85rem);
+    }
+
+    .step-next {
+      min-height: 3.75rem;
+      font-size: 1.12rem;
+    }
+  }
+
   .floating-back {
     position: fixed;
     left: max(1rem, env(safe-area-inset-left));
@@ -278,18 +298,20 @@
   }
 
   /* Slightly inset on narrow fold cover screens so the thumb clears the bezel. */
-  .amount-range-narrow {
+  .amount-range-narrow,
+  .amount-range-narrow-labels {
     width: calc(100% - 1.5rem);
     max-width: 20.5rem;
     margin-right: auto;
     margin-left: auto;
   }
 
-  .amount-range-narrow-labels {
-    width: calc(100% - 1.5rem);
-    max-width: 20.5rem;
-    margin-right: auto;
-    margin-left: auto;
+  @media (min-width: 1024px) {
+    .amount-range-narrow,
+    .amount-range-narrow-labels {
+      width: calc(100% - 1.25rem);
+      max-width: 28rem;
+    }
   }
 
   .dots-loader {
