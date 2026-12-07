@@ -26,26 +26,28 @@ export function QuestionFrame({
 }) {
   return (
     <main className="question-shell min-h-screen bg-paper text-ink">
-      <div className="question-frame mx-auto flex min-h-screen w-full max-w-lg flex-col px-4 py-8 sm:px-6 sm:py-12 md:max-w-xl lg:max-w-2xl lg:px-8 lg:py-16">
-        <div className="flex items-center gap-3">
+      <header className="question-page-header">
+        <div className="question-page-brand">
           <p className="text-sm font-medium text-ink md:text-base">Powered by</p>
           <img src="/simpli-logo.png?v=plain" alt="Simpli Finance" className="h-7 w-auto md:h-8" />
         </div>
+      </header>
 
-        <div className="mt-8" aria-label="Progress">
-          <div className="step-track">
-            {STEPS.map((name, index) => (
-              <span
-                key={name}
-                data-state={index < step - 1 ? "done" : index === step - 1 ? "current" : "upcoming"}
-              />
-            ))}
-          </div>
-          <p className="mt-3 text-sm font-medium text-muted md:text-base">
-            Step {step} of {STEPS.length}
-          </p>
+      <div className="question-progress" aria-label="Progress">
+        <div className="step-track">
+          {STEPS.map((name, index) => (
+            <span
+              key={name}
+              data-state={index < step - 1 ? "done" : index === step - 1 ? "current" : "upcoming"}
+            />
+          ))}
         </div>
+        <p className="question-progress-label mt-3 text-sm font-medium text-muted md:text-base">
+          Step {step} of {STEPS.length}
+        </p>
+      </div>
 
+      <div className="question-frame mx-auto flex w-full flex-col">
         <h1
           className={[
             "mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight md:text-5xl",
