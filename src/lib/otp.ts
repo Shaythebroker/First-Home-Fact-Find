@@ -23,8 +23,9 @@ export const checkMobileCode = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => ({
     mobile: readField(input, "mobile"),
     code: readField(input, "code"),
+    answers: input && typeof input === "object" && "answers" in input ? input.answers : undefined,
   }))
   .handler(async ({ data }) => {
     const { checkVerification } = await import("./otp.server.ts");
-    return checkVerification(data.mobile, data.code);
+    return checkVerification(data.mobile, data.code, data.answers);
   });

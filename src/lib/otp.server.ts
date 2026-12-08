@@ -10,6 +10,7 @@ import {
   recordEvent,
   withOtpStore,
 } from "@/lib/otp-events.server";
+import { verifyAndDeliver } from "@/lib/verified-webhook.server";
 import { toAustralianMobile } from "@/lib/phone";
 import { assertBookingMutationRequest } from "@/lib/same-site.server";
 
@@ -247,6 +248,10 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
   }
   try {
     const visitorId = ensureVisitorId();
+    // Preserve a valid challenge across reloads so webhook retries can use the
+    // signed verification receipt instead of consuming the SMS code again.
+    const existing = readChallenge(visitorId);
+    if (!("ok" in existing)) return { ok: true };
     const visitor = visitorSubject(visitorId);
     const result = await withOtpStore(`challenge:${visitor}`, async (sql) => {
       await purgeExpired(sql);
@@ -378,6 +383,7 @@ export async function sendVerification(
 export async function checkVerification(
   mobile: string,
   code: string,
+  answers: unknown,
 ): Promise<{ ok: true; mobile: string } | { ok: false; error: string }> {
   try {
     assertBookingMutationRequest();
@@ -396,26 +402,39 @@ export async function checkVerification(
   const phoneHash = digest(`phone:${phone}`);
 
   try {
-    const allowed = await withOtpStore(`check:${phoneKey}`, async (sql) => {
-      await purgeExpired(sql);
+    return await verifyAndDeliver({
+      answers,
+      mobile: phone,
+      challengeId: challenge.id,
+      visitorId,
+      expires: challenge.issuedAt + CHALLENGE_TTL_MS,
+      secret: signingSecret(),
+      webhookUrl: env("BOOKING_WEBHOOK_URL"),
+      receipt: readHostCookie("booking-delivery"),
+      remember: (token) => setHostCookie("booking-delivery", token, Math.floor(CHALLENGE_TTL_MS / 1000)),
+      verify: async () => {
+        const allowed = await withOtpStore(`check:${phoneKey}`, async (sql) => {
+          await purgeExpired(sql);
 
-      const existingHash = await boundPhoneHash(sql, challenge.id);
-      if (existingHash && existingHash !== phoneHash) {
-        return { ok: false as const, error: "Use the same mobile this code was sent to." };
-      }
-      const checks = await countEvents(sql, "check", phoneKey, WINDOW_10M_MS);
-      if (checks >= MAX_CHECK_PER_PHONE_10M) {
-        return { ok: false as const, error: PUBLIC_TOO_MANY };
-      }
-      await recordEvent(sql, "check", phoneKey);
-      return { ok: true as const };
+          const existingHash = await boundPhoneHash(sql, challenge.id);
+          if (existingHash && existingHash !== phoneHash) {
+            return { ok: false as const, error: "Use the same mobile this code was sent to." };
+          }
+          const checks = await countEvents(sql, "check", phoneKey, WINDOW_10M_MS);
+          if (checks >= MAX_CHECK_PER_PHONE_10M) {
+            return { ok: false as const, error: PUBLIC_TOO_MANY };
+          }
+          await recordEvent(sql, "check", phoneKey);
+          return { ok: true as const };
+        });
+        if (!allowed.ok) return allowed;
+
+        const result = await twilio("/VerificationCheck", new URLSearchParams({ To: phone, Code: pin }));
+        if (!result.ok) return result;
+        if (result.status !== "approved") return { ok: false, error: "That code didn’t match. Try again." };
+        return { ok: true as const };
+      },
     });
-    if (!allowed.ok) return allowed;
-
-    const result = await twilio("/VerificationCheck", new URLSearchParams({ To: phone, Code: pin }));
-    if (!result.ok) return result;
-    if (result.status !== "approved") return { ok: false, error: "That code didn’t match. Try again." };
-    return { ok: true, mobile: phone };
   } catch (err) {
     console.error("[otp] checkVerification failed", {
       name: err instanceof Error ? err.name : "Error",

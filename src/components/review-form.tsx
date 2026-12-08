@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { CalendlyEmbed, CalendlyWarmup, preloadCalendly } from "@/components/calendly-embed";
+import { readFlow } from "@/lib/flow";
 import { OTP_LENGTH, OtpInput } from "@/components/otp-input";
 import { beginBookingVerification, checkMobileCode, sendMobileCode } from "@/lib/otp";
 
@@ -21,7 +22,7 @@ export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
 }
 
 const RESEND_COOLDOWN_SEC = 60;
-const MFA_STORAGE_KEY = "simpli-booking-mfa-v1";
+const MFA_STORAGE_KEY = "simpli-booking-mfa-v2";
 
 type SavedMfa = {
   mobile: string;
@@ -197,16 +198,21 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     autoSubmitLockRef.current = true;
     setPending("check");
     setError("");
-    const result = await checkMobileCode({ data: { mobile, code: cleaned } });
-    setPending(null);
-    autoSubmitLockRef.current = false;
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    try {
+      const result = await checkMobileCode({ data: { mobile, code: cleaned, answers: readFlow() } });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      otpAbortRef.current?.abort();
+      otpAbortRef.current = null;
+      setVerified(result.mobile);
+    } catch {
+      setError("We couldn’t finish verification. Check your connection and select Next to retry.");
+    } finally {
+      setPending(null);
+      autoSubmitLockRef.current = false;
     }
-    otpAbortRef.current?.abort();
-    otpAbortRef.current = null;
-    setVerified(result.mobile);
   }
 
   function startSmsOtpListen() {
@@ -281,7 +287,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
       <div ref={calendlySectionRef} id="calendly-booking" className="scroll-mt-4">
         <p className="text-sm leading-relaxed text-muted">
           Mobile checked. We’ll pass that number into the calendar invite; Calendly will still ask for your name and
-          email. The calculator figures stay in this browser.{" "}
+          email. Your calculator answers and verified mobile have been sent to Simpli Finance’s submission service.{" "}
           <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
             Privacy notice
           </Link>
@@ -317,8 +323,8 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
         </div>
         {error ? <p className="text-sm text-negative">{error}</p> : null}
         <p className="text-sm leading-relaxed text-muted">
-          We’ll text a code to check this mobile before the calendar opens. Booking does not add you to a marketing
-          list.{" "}
+          We’ll text a code to check this mobile. After successful verification, your calculator answers and mobile
+          will be sent to Simpli Finance through Webhook.site before the calendar opens. Booking does not add you to a marketing list.{" "}
           <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
             Privacy notice
           </Link>

@@ -188,8 +188,8 @@ function limitLabel(limit: LimitKind): string {
 export function calculate(input: CapacityInput): CapacityResult {
   const base1 = nonNeg(input.income1);
   const base2 = nonNeg(input.income2);
-  const variable1 = nonNeg(input.variable1);
-  const variable2 = nonNeg(input.variable2);
+  const variable1 = nonNeg(input.variable1 ?? 0);
+  const variable2 = nonNeg(input.variable2 ?? 0);
   const shaded1 = variable1 * VARIABLE_KEEP;
   const shaded2 = variable2 * VARIABLE_KEEP;
   const income1 = base1 + shaded1;
