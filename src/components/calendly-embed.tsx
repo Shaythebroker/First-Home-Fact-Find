@@ -10,6 +10,8 @@ type CalendlyApi = {
     url: string;
     parentElement: HTMLElement;
     prefill?: {
+      name?: string;
+      email?: string;
       phone?: string;
       customAnswers?: { a1?: string };
     };
@@ -90,7 +92,10 @@ function loadCalendlyScript(): Promise<void> {
       existing.addEventListener("load", finish, { once: true });
       existing.addEventListener("error", fail, { once: true });
       // Script may already have finished before listeners attached.
-      if (existing.dataset.calendlyReady === "1" || existing.getAttribute("data-loaded") === "true") {
+      if (
+        existing.dataset.calendlyReady === "1" ||
+        existing.getAttribute("data-loaded") === "true"
+      ) {
         finish();
       }
       return;
@@ -154,7 +159,17 @@ export function CalendlyWarmup() {
   );
 }
 
-export function CalendlyEmbed({ mobile, onBooked }: { mobile: string; onBooked: () => void }) {
+export function CalendlyEmbed({
+  name,
+  email,
+  mobile,
+  onBooked,
+}: {
+  name: string;
+  email: string;
+  mobile: string;
+  onBooked: () => void;
+}) {
   const frameRef = useRef<HTMLDivElement>(null);
   const onBookedRef = useRef(onBooked);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -178,6 +193,8 @@ export function CalendlyEmbed({ mobile, onBooked }: { mobile: string; onBooked: 
           url: bookingUrl(mobile),
           parentElement: parent,
           prefill: {
+            name,
+            email,
             phone: mobile,
             customAnswers: { a1: mobile },
           },
@@ -190,7 +207,7 @@ export function CalendlyEmbed({ mobile, onBooked }: { mobile: string; onBooked: 
     return () => {
       cancelled = true;
     };
-  }, [mobile]);
+  }, [name, email, mobile]);
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
@@ -233,11 +250,7 @@ export function CalendlyEmbed({ mobile, onBooked }: { mobile: string; onBooked: 
   return (
     <div className="relative">
       {status === "loading" ? (
-        <div
-          className="calendly-frame calendly-frame-loading"
-          aria-live="polite"
-          aria-busy="true"
-        >
+        <div className="calendly-frame calendly-frame-loading" aria-live="polite" aria-busy="true">
           <div className="calendly-loading-copy">
             <span className="calendly-loading-pulse" aria-hidden />
             <p className="text-sm font-semibold text-ink">Loading available times…</p>
@@ -247,7 +260,9 @@ export function CalendlyEmbed({ mobile, onBooked }: { mobile: string; onBooked: 
       ) : null}
       <div
         ref={frameRef}
-        className={status === "loading" ? "calendly-frame calendly-frame-pending" : "calendly-frame"}
+        className={
+          status === "loading" ? "calendly-frame calendly-frame-pending" : "calendly-frame"
+        }
       />
     </div>
   );

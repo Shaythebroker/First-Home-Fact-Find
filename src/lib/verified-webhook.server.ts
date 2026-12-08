@@ -1,5 +1,8 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { bookingContactSchema } from "./booking-contact.ts";
+import { calculatePurchaseRange } from "./purchase-range.ts";
+import { parseAmount } from "./capacity.ts";
 
 const amount = z
   .string()
@@ -59,6 +62,7 @@ function decodeReceipt(token: string | undefined, id: string, secret: string): R
 /** Server-only: the verifier must call Twilio, never trust a browser verification flag. */
 export async function verifyAndDeliver(options: {
   answers: unknown;
+  contact: unknown;
   mobile: string;
   challengeId: string;
   visitorId: string;
@@ -76,6 +80,39 @@ export async function verifyAndDeliver(options: {
       ok: false,
       error: "Your calculator answers could not be read. Go back and check your answers.",
     };
+  const contact = bookingContactSchema.safeParse(options.contact);
+  if (!contact.success)
+    return { ok: false, error: "Enter your name and a valid email address before verification." };
+  const answers = parsed.data;
+  const purchase = calculatePurchaseRange({
+    income: parseAmount(answers.income),
+    partner: answers.partnerOpen ? parseAmount(answers.partner) : 0,
+    deposit: parseAmount(answers.deposit),
+    cards: parseAmount(answers.cards),
+    repayments: parseAmount(answers.repayments),
+    hecs1: answers.hecs1,
+    hecs2: answers.partnerOpen && answers.hecs2,
+    dependents: answers.dependents,
+    state: answers.state,
+    schemeFive: answers.schemeFive,
+  });
+  const payload = {
+    "Client Name": contact.data.name,
+    "Client Mobile": options.mobile,
+    "Client Email": contact.data.email,
+    "Applicant 1 Income": parseAmount(answers.income),
+    "Applicant 1 Employment Type": answers.employment,
+    "Applicant 2 Income": answers.partnerOpen ? parseAmount(answers.partner) : 0,
+    "Applicant 2 Employment Type": answers.partnerOpen ? answers.partnerEmployment : "",
+    Dependants: answers.dependents,
+    "Credit Card Limit": parseAmount(answers.cards),
+    "Other Loan Repayments": parseAmount(answers.repayments),
+    "Applicant 1 HECS (Y/N)": answers.hecs1 ? "Y" : "N",
+    "Applicant 2 HECS (Y/N)": answers.partnerOpen && answers.hecs2 ? "Y" : "N",
+    "Deposit Saved": parseAmount(answers.deposit),
+    "Maximum Purchase Price": Math.max(purchase.lower.price, purchase.upper.price),
+    State: answers.state,
+  };
   let url: URL;
   try {
     url = new URL(options.webhookUrl ?? "");
@@ -87,7 +124,9 @@ export async function verifyAndDeliver(options: {
       error: "Booking submission is not available right now. Please try again later.",
     };
   }
-  const snapshot = createHash("sha256").update(JSON.stringify(parsed.data)).digest("hex");
+  const snapshot = createHash("sha256")
+    .update(JSON.stringify({ version: 2, answers: parsed.data, contact: contact.data }))
+    .digest("hex");
   const id = sign(
     `${options.visitorId}:${options.challengeId}:${options.mobile}:${snapshot}`,
     options.secret,
@@ -110,18 +149,15 @@ export async function verifyAndDeliver(options: {
   try {
     const response = await (options.fetcher ?? fetch)(url.toString(), {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": id },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": id,
+        "X-Webhook-Event": "booking.mobile_verified",
+        "X-Verified-At": receipt.verifiedAt,
+      },
       redirect: "error",
       signal: AbortSignal.timeout(8000),
-      body: JSON.stringify({
-        event: "booking.mobile_verified",
-        submissionId: id,
-        verifiedAt: receipt.verifiedAt,
-        source: "first-home-fact-find",
-        mobile: options.mobile,
-        otpVerified: true,
-        calculator: parsed.data,
-      }),
+      body: JSON.stringify(payload),
     });
     if (!response.ok) throw new Error("webhook rejected submission");
     await response.body?.cancel();

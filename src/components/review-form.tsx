@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { CalendlyEmbed, CalendlyWarmup, preloadCalendly } from "@/components/calendly-embed";
+import { bookingContactSchema } from "@/lib/booking-contact";
 import { readFlow } from "@/lib/flow";
 import { OTP_LENGTH, OtpInput } from "@/components/otp-input";
 import { beginBookingVerification, checkMobileCode, sendMobileCode } from "@/lib/otp";
@@ -11,20 +12,27 @@ export function advanceOnEnter(event: KeyboardEvent<HTMLFormElement>) {
   if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
   if (target instanceof HTMLInputElement && target.type === "submit") return;
   const fields = [
-    ...event.currentTarget.querySelectorAll<HTMLElement>("input:not([type=hidden]), textarea, button[type=submit]"),
+    ...event.currentTarget.querySelectorAll<HTMLElement>(
+      "input:not([type=hidden]), textarea, button[type=submit]",
+    ),
   ];
   const next = fields[fields.indexOf(target) + 1];
   if (!next) return;
   event.preventDefault();
   next.focus();
   const field = next.closest("[data-field]");
-  (field instanceof HTMLElement ? field : next).scrollIntoView({ behavior: "smooth", block: "center" });
+  (field instanceof HTMLElement ? field : next).scrollIntoView({
+    behavior: "smooth",
+    block: "center",
+  });
 }
 
 const RESEND_COOLDOWN_SEC = 60;
-const MFA_STORAGE_KEY = "simpli-booking-mfa-v2";
+const MFA_STORAGE_KEY = "simpli-booking-mfa-v3";
 
 type SavedMfa = {
+  name: string;
+  email: string;
   mobile: string;
   codeSent: boolean;
   verified: string;
@@ -39,8 +47,15 @@ function readSavedMfa(): SavedMfa | null {
     const raw = sessionStorage.getItem(MFA_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedMfa>;
-    if (typeof parsed.mobile !== "string") return null;
+    if (
+      typeof parsed.mobile !== "string" ||
+      typeof parsed.name !== "string" ||
+      typeof parsed.email !== "string"
+    )
+      return null;
     return {
+      name: parsed.name,
+      email: parsed.email,
       mobile: parsed.mobile,
       codeSent: Boolean(parsed.codeSent),
       verified: typeof parsed.verified === "string" ? parsed.verified : "",
@@ -93,6 +108,8 @@ function listenForSmsOtp(signal: AbortSignal): Promise<string | null> {
 }
 
 export function ReviewForm({ onBooked }: { onBooked: () => void }) {
+  const [name, setName] = useState(() => readSavedMfa()?.name ?? "");
+  const [email, setEmail] = useState(() => readSavedMfa()?.email ?? "");
   const [mobile, setMobile] = useState(() => readSavedMfa()?.mobile ?? "");
   const [code, setCode] = useState("");
   const [verified, setVerified] = useState(() => readSavedMfa()?.verified ?? "");
@@ -125,9 +142,12 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
         setChallengeReady(false);
         setError(result.error);
         if (attempt < 2) {
-          retryTimer = window.setTimeout(() => {
-            void openChallenge(attempt + 1);
-          }, 600 * (attempt + 1));
+          retryTimer = window.setTimeout(
+            () => {
+              void openChallenge(attempt + 1);
+            },
+            600 * (attempt + 1),
+          );
         }
         return;
       }
@@ -162,12 +182,14 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
 
   useEffect(() => {
     writeSavedMfa({
+      name,
+      email,
       mobile,
       codeSent,
       verified,
       resendUntil: resendIn > 0 ? Date.now() + resendIn * 1000 : 0,
     });
-  }, [mobile, codeSent, verified, resendIn]);
+  }, [name, email, mobile, codeSent, verified, resendIn]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -199,7 +221,9 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     setPending("check");
     setError("");
     try {
-      const result = await checkMobileCode({ data: { mobile, code: cleaned, answers: readFlow() } });
+      const result = await checkMobileCode({
+        data: { name, email, mobile, code: cleaned, answers: readFlow() },
+      });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -229,21 +253,32 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
   async function sendCode(event?: FormEvent) {
     event?.preventDefault();
     if (resendIn > 0 || pending) return;
-    setPending("send");
-    setError("");
-    // Start WebOTP before the SMS leaves so Android can catch the message.
-    startSmsOtpListen();
-    const result = await sendMobileCode({ data: { mobile } });
-    setPending(null);
-    if (!result.ok) {
-      otpAbortRef.current?.abort();
-      otpAbortRef.current = null;
-      setError(result.error);
+    const contact = bookingContactSchema.safeParse({ name, email });
+    if (!contact.success) {
+      setError(contact.error.issues[0]?.message ?? "Enter your name and a valid email address.");
       return;
     }
-    setCode("");
-    setCodeSent(true);
-    setResendIn(RESEND_COOLDOWN_SEC);
+    setName(contact.data.name);
+    setEmail(contact.data.email);
+    setPending("send");
+    setError("");
+    startSmsOtpListen();
+    try {
+      const result = await sendMobileCode({ data: { mobile, ...contact.data } });
+      if (!result.ok) {
+        otpAbortRef.current?.abort();
+        setError(result.error);
+        return;
+      }
+      setCode("");
+      setCodeSent(true);
+      setResendIn(RESEND_COOLDOWN_SEC);
+    } catch {
+      otpAbortRef.current?.abort();
+      setError("We couldn’t send the code. Check your connection and try again.");
+    } finally {
+      setPending(null);
+    }
   }
 
   async function verifyCode(event: FormEvent) {
@@ -286,13 +321,18 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
     return (
       <div ref={calendlySectionRef} id="calendly-booking" className="scroll-mt-4">
         <p className="text-sm leading-relaxed text-muted">
-          Mobile checked. We’ll pass that number into the calendar invite; Calendly will still ask for your name and
-          email. Your calculator answers and verified mobile have been sent to Simpli Finance’s submission service.{" "}
-          <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
+          Mobile checked. Your contact details and calculator answers have been sent to Simpli
+          Finance’s submission service. We’ll prefill your name, email and mobile in Calendly.{" "}
+          <Link
+            to="/privacy"
+            className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2"
+          >
             Privacy notice
           </Link>
         </p>
         <CalendlyEmbed
+          name={name}
+          email={email}
           mobile={verified}
           onBooked={() => {
             clearSavedMfa();
@@ -308,11 +348,44 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
       <form className="grid gap-4" onSubmit={sendCode} noValidate>
         <CalendlyWarmup />
         <div>
+          <label htmlFor="verify-name" className="text-sm font-medium">
+            Name
+          </label>
+          <input
+            id="verify-name"
+            type="text"
+            autoComplete="name"
+            required
+            maxLength={150}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            disabled={pending !== null}
+            className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
+          />
+        </div>
+        <div>
+          <label htmlFor="verify-email" className="text-sm font-medium">
+            Email
+          </label>
+          <input
+            id="verify-email"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={254}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            disabled={pending !== null}
+            className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base outline-none focus:border-navy"
+          />
+        </div>
+        <div>
           <label htmlFor="verify-mobile" className="text-sm font-medium">
             Mobile
           </label>
           <input
             id="verify-mobile"
+            disabled={pending !== null}
             inputMode="tel"
             autoComplete="tel"
             placeholder="0412 345 678"
@@ -323,16 +396,23 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
         </div>
         {error ? <p className="text-sm text-negative">{error}</p> : null}
         <p className="text-sm leading-relaxed text-muted">
-          We’ll text a code to check this mobile. After successful verification, your calculator answers and mobile
-          will be sent to Simpli Finance through Webhook.site before the calendar opens. Booking does not add you to a marketing list.{" "}
-          <Link to="/privacy" className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2">
+          We’ll text a code to check this mobile. After successful verification, your name, email,
+          calculator answers, maximum purchase price and mobile will be sent to Simpli Finance
+          through Webhook.site before the calendar opens. Booking does not add you to a marketing
+          list.{" "}
+          <Link
+            to="/privacy"
+            className="font-semibold text-ink underline decoration-[#ee3d96]/40 underline-offset-2"
+          >
             Privacy notice
           </Link>
         </p>
         <button
           type="submit"
           className="step-next"
-          disabled={pending !== null || !mobile.trim() || !challengeReady}
+          disabled={
+            pending !== null || !name.trim() || !email.trim() || !mobile.trim() || !challengeReady
+          }
         >
           {pending === "send" ? "Sending…" : challengeReady ? "Send code" : "Preparing…"}
         </button>
@@ -354,8 +434,13 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
           autoComplete="tel"
           className="mt-1.5 w-full rounded-control border border-line bg-paper px-3 py-3 text-base opacity-70"
         />
-        <button type="button" onClick={resetToMobileStep} className="mt-2 text-sm font-semibold underline">
-          Change mobile
+        <button
+          type="button"
+          onClick={resetToMobileStep}
+          disabled={pending !== null}
+          className="mt-2 text-sm font-semibold underline"
+        >
+          Change details
         </button>
       </div>
       <div>

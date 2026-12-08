@@ -32,14 +32,13 @@ function PrivacyNotice() {
         <Section title="What this page holds">
           The income, debts, dependants, deposit and state you enter stay in this browser so the estimate can update.
           After you submit a valid text verification code, we send your income, employment, partner details, debts,
-          dependants, deposit, state and scheme choices, together with your verified mobile, to Simpli Finance’s
+          dependants, deposit, state and maximum purchase price, together with your name, email and verified mobile, to Simpli Finance’s
           submission endpoint hosted by Webhook.site. This happens before you choose an appointment.
           Before the calendar opens, we text a one-time code to the mobile you
           enter, using Twilio, to check that number can receive texts. We do not send the code to Webhook.site or store it in our database. To stop abuse of that
           text check, we store a one-way hash of the mobile (not the number itself) with the time of each send or check
-          attempt, and we delete those records within 48 hours. After the check, we pass the same mobile into the
-          Calendly booking form so the invite uses the number you verified. Calendly still asks for your name and
-          email, and sends that booking, with the time you pick, to you and to Simpli Finance.
+          attempt, and we delete those records within 48 hours. After the check, we prefill your name, email and verified mobile in the
+          Calendly booking form. Calendly sends that booking, with the time you pick, to you and to Simpli Finance.
         </Section>
 
         <Section title="Why we ask">
@@ -55,7 +54,7 @@ function PrivacyNotice() {
         </Section>
 
         <Section title="Who else might see it">
-          We don’t sell your details. Webhook.site receives your submitted calculator answers and verified mobile on
+          We don’t sell your details. Webhook.site receives your name, email, submitted calculator answers, maximum purchase price and verified mobile on
           behalf of Simpli Finance. Calendly collects your name, mobile and email for the appointment. We may share
           what we need with Finsure, our aggregator, and with a lender if you ask us to go further. Those parties have
           their own privacy obligations. An ad platform or the host of this website may process a page visit, including

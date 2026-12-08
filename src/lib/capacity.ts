@@ -1,4 +1,4 @@
-import { hemMonthly } from "@/lib/hem";
+import { hemMonthly } from "./hem.ts";
 
 export type Household = "single" | "couple";
 

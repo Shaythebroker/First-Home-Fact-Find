@@ -23,6 +23,7 @@ function harness() {
   const requests: Array<{ url: string; init: RequestInit }> = [];
   const options = {
     answers,
+    contact: { name: " Test Client ", email: " test@example.invalid " },
     mobile: "+61400000000",
     challengeId: "test-challenge",
     visitorId: "test-visitor",
@@ -56,18 +57,30 @@ test("posts every entered field only after approval, never an OTP or secret", as
   const { init, url } = h.requests[0];
   const body = JSON.parse(String(init.body));
   assert.equal(url, h.options.webhookUrl);
-  assert.deepEqual(body.calculator, answers);
-  assert.equal(body.mobile, h.options.mobile);
-  assert.equal(body.otpVerified, true);
-  assert.equal(body.event, "booking.mobile_verified");
-  assert.equal(new Headers(init.headers).get("Idempotency-Key"), body.submissionId);
+  assert.deepEqual(body, {
+    "Client Name": "Test Client",
+    "Client Mobile": h.options.mobile,
+    "Client Email": "test@example.invalid",
+    "Applicant 1 Income": 100000,
+    "Applicant 1 Employment Type": "permanent",
+    "Applicant 2 Income": 60000,
+    "Applicant 2 Employment Type": "casual",
+    Dependants: 2,
+    "Credit Card Limit": 10000,
+    "Other Loan Repayments": 400,
+    "Applicant 1 HECS (Y/N)": "Y",
+    "Applicant 2 HECS (Y/N)": "N",
+    "Deposit Saved": 80000,
+    "Maximum Purchase Price": body["Maximum Purchase Price"],
+    State: "NSW",
+  });
+  assert.ok(body["Maximum Purchase Price"] > 0);
+  assert.ok(new Headers(init.headers).get("Idempotency-Key"));
+  assert.equal(new Headers(init.headers).get("X-Webhook-Event"), "booking.mobile_verified");
   assert.equal(init.redirect, "error");
   assert.ok(init.signal);
   assert.equal(String(init.body).includes(h.options.secret), false);
-  assert.deepEqual(
-    Object.keys(body).sort(),
-    ["calculator", "event", "mobile", "otpVerified", "source", "submissionId", "verifiedAt"].sort(),
-  );
+  assert.equal(Object.keys(body).length, 15);
 });
 
 test("a rejected OTP never sends data or issues a receipt", async () => {
@@ -142,6 +155,7 @@ test("receipt cannot be reused with changed answers, phone, visitor or challenge
   for (const change of [
     { answers: { ...answers, deposit: "90000" } },
     { mobile: "+61400000001" },
+    { contact: { name: "Changed", email: "changed@example.invalid" } },
     { visitorId: "someone-else" },
     { challengeId: "another-challenge" },
     { receipt: token + "tampered" },
@@ -165,4 +179,49 @@ test("expired receipts require verification again", async () => {
   });
   assert.deepEqual(result, { ok: false, error: "expired" });
   assert.equal(h.requests.length, 1);
+});
+
+test("invalid contact details never trigger OTP verification or delivery", async () => {
+  const h = harness();
+  for (const contact of [
+    undefined,
+    { name: "", email: "test@example.invalid" },
+    { name: "Test", email: "bad" },
+    { name: "Test", email: "test@example.invalid", code: "123456" },
+  ]) {
+    assert.equal((await verifyAndDeliver({ ...h.options, contact })).ok, false);
+  }
+  assert.equal(h.checks(), 0);
+  assert.equal(h.requests.length, 0);
+});
+
+test("single applicant clears hidden partner answers", async () => {
+  const h = harness();
+  await verifyAndDeliver({
+    ...h.options,
+    answers: { ...answers, partnerOpen: false, hecs2: true },
+  });
+  const body = JSON.parse(String(h.requests[0].init.body));
+  assert.equal(body["Applicant 2 Income"], 0);
+  assert.equal(body["Applicant 2 Employment Type"], "");
+  assert.equal(body["Applicant 2 HECS (Y/N)"], "N");
+});
+
+test("maximum price matches the known results-page example", async () => {
+  const h = harness();
+  await verifyAndDeliver({
+    ...h.options,
+    answers: {
+      ...answers,
+      income: "123456",
+      partner: "65432",
+      cards: "12345",
+      repayments: "678",
+      deposit: "87654",
+      state: "VIC",
+      schemeFive: false,
+    },
+  });
+  const body = JSON.parse(String(h.requests[0].init.body));
+  assert.equal(body["Maximum Purchase Price"], 664000);
 });

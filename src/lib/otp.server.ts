@@ -10,6 +10,7 @@ import {
   recordEvent,
   withOtpStore,
 } from "@/lib/otp-events.server";
+import { bookingContactSchema } from "@/lib/booking-contact";
 import { verifyAndDeliver } from "@/lib/verified-webhook.server";
 import { toAustralianMobile } from "@/lib/phone";
 import { assertBookingMutationRequest } from "@/lib/same-site.server";
@@ -296,11 +297,15 @@ export async function issueBookingChallenge(): Promise<{ ok: true } | { ok: fals
  */
 export async function sendVerification(
   mobile: string,
+  contact: unknown,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     assertBookingMutationRequest();
   } catch {
     return { ok: false, error: PUBLIC_UNAVAILABLE };
+  }
+  if (!bookingContactSchema.safeParse(contact).success) {
+    return { ok: false, error: "Enter your name and a valid email address." };
   }
   const visitorId = ensureVisitorId();
   const challenge = readChallenge(visitorId);
@@ -384,6 +389,7 @@ export async function checkVerification(
   mobile: string,
   code: string,
   answers: unknown,
+  contact: unknown,
 ): Promise<{ ok: true; mobile: string } | { ok: false; error: string }> {
   try {
     assertBookingMutationRequest();
@@ -404,6 +410,7 @@ export async function checkVerification(
   try {
     return await verifyAndDeliver({
       answers,
+      contact,
       mobile: phone,
       challengeId: challenge.id,
       visitorId,

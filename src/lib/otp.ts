@@ -13,19 +13,23 @@ export const beginBookingVerification = createServerFn({ method: "POST" }).handl
 });
 
 export const sendMobileCode = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => ({ mobile: readField(input, "mobile") }))
+  .inputValidator((input: unknown) => ({
+    mobile: readField(input, "mobile"),
+    contact: { name: readField(input, "name"), email: readField(input, "email") },
+  }))
   .handler(async ({ data }) => {
     const { sendVerification } = await import("./otp.server.ts");
-    return sendVerification(data.mobile);
+    return sendVerification(data.mobile, data.contact);
   });
 
 export const checkMobileCode = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => ({
     mobile: readField(input, "mobile"),
     code: readField(input, "code"),
+    contact: { name: readField(input, "name"), email: readField(input, "email") },
     answers: input && typeof input === "object" && "answers" in input ? input.answers : undefined,
   }))
   .handler(async ({ data }) => {
     const { checkVerification } = await import("./otp.server.ts");
-    return checkVerification(data.mobile, data.code, data.answers);
+    return checkVerification(data.mobile, data.code, data.answers, data.contact);
   });
