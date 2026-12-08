@@ -34,8 +34,11 @@ Open the URL printed in the terminal (defaults to port `3847`).
 ## Verified booking webhook
 
 Set the server-only Vercel Production environment variable `BOOKING_WEBHOOK_URL`
-to the receiving HTTPS endpoint. Never use a `VITE_` prefix or commit the endpoint
-URL. This integration does not require a database and does not include an admin panel.
+to the receiving HTTPS endpoint. Never use a `VITE_` prefix. A temporary server-side
+Webhook.site fallback is currently included for testing at the project owner's
+request. Remove that fallback after configuring the Production variable, and rotate
+the test destination because its URL remains in public Git history. This integration
+does not require a database and does not include an admin panel.
 
 After Twilio approves the code, the server POSTs JSON containing:
 - `event`: `booking.mobile_verified`

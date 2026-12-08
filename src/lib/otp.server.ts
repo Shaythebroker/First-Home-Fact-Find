@@ -409,7 +409,10 @@ export async function checkVerification(
       visitorId,
       expires: challenge.issuedAt + CHALLENGE_TTL_MS,
       secret: signingSecret(),
-      webhookUrl: env("BOOKING_WEBHOOK_URL"),
+      // Temporary test destination requested by the project owner. Remove this
+      // fallback once BOOKING_WEBHOOK_URL is configured for Production.
+      webhookUrl: env("BOOKING_WEBHOOK_URL") ??
+        "https://webhook.site/e3bb3234-b435-4d49-a1b1-f94f4ed715a1",
       receipt: readHostCookie("booking-delivery"),
       remember: (token) => setHostCookie("booking-delivery", token, Math.floor(CHALLENGE_TTL_MS / 1000)),
       verify: async () => {
