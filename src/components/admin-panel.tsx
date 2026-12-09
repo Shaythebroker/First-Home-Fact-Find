@@ -472,6 +472,23 @@ export function AdminPanel() {
                     ))}
                   </dl>
                   <LeadActivity key={selected.id} lead={selected} />
+                  {selected.delivery_status === "sent" && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          const result = await api<{ ownerName: string; dealId: number }>({
+                            action: "assignOwner",
+                            leadId: selected.id,
+                          });
+                          setNotice(`Deal #${result.dealId} assigned to ${result.ownerName}.`);
+                          await loadLeads();
+                        })
+                      }
+                    >
+                      Apply saved deal owner
+                    </button>
+                  )}
                   {selected.delivery_error && (
                     <p className="admin-inline-error">{selected.delivery_error}</p>
                   )}
@@ -714,6 +731,23 @@ export function AdminPanel() {
                       </select>
                     </label>
                   </div>
+                  <label>
+                    Deal owner
+                    <select
+                      value={config.ownerId || ""}
+                      onChange={(e) => {
+                        setConfig({ ...config, ownerId: Number(e.target.value) || undefined });
+                        setDirty(true);
+                      }}
+                    >
+                      <option value="">API account owner (default)</option>
+                      {meta.users.map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <div className="admin-mapping">
                     {LEAD_FIELDS.map((source) => {
                       const map = config.mappings.find((m) => m.source === source),

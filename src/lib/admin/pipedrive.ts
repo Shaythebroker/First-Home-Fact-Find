@@ -59,14 +59,18 @@ export function pdClient(
     method = "GET",
     body?: unknown,
   ): Promise<{ data: T; additional_data?: { next_cursor?: string | null } }> {
-    if (!/^\/(?:pipelines|stages|dealFields|personFields|deals|persons)(?:[/?]|$)/.test(path))
+    const version = path === "/users" && method === "GET" ? "v1" : "v2";
+    if (
+      version !== "v1" &&
+      !/^\/(?:pipelines|stages|dealFields|personFields|deals|persons)(?:[/?]|$)/.test(path)
+    )
       throw new Error("Unsupported Pipedrive endpoint");
     const started = Date.now();
     const record = async (status: number | null, response: unknown) => {
       if (method !== "GET")
         await observe?.({
           method,
-          endpoint: `/api/v2${path}`,
+          endpoint: `/api/${version}${path}`,
           status,
           durationMs: Date.now() - started,
           response: safeResponse(response, token),
@@ -74,7 +78,7 @@ export function pdClient(
     };
     let response: Response;
     try {
-      response = await fetcher(`https://${host}/api/v2${path}`, {
+      response = await fetcher(`https://${host}/api/${version}${path}`, {
         method,
         headers: { "x-api-token": token, "Content-Type": "application/json" },
         redirect: "error",
@@ -128,20 +132,31 @@ export async function allPages<T>(client: PdClient, path: string): Promise<T[]> 
   }
   throw new PipedriveError("This account has too many fields to load in one request.");
 }
+export type PdUser = { id: number; name: string; active_flag: boolean };
 export type Catalog = {
+  users: PdUser[];
   pipelines: { id: number; name: string }[];
   stages: { id: number; name: string; pipeline_id: number }[];
   dealFields: PdField[];
   personFields: PdField[];
 };
 export async function catalog(client: PdClient): Promise<Catalog> {
-  const [pipelines, stages, dealFields, personFields] = await Promise.all([
+  const [pipelines, stages, dealFields, personFields, users] = await Promise.all([
     allPages<Catalog["pipelines"][number]>(client, "/pipelines"),
     allPages<Catalog["stages"][number]>(client, "/stages"),
     allPages<PdField>(client, "/dealFields"),
     allPages<PdField>(client, "/personFields"),
+    client<PdUser[]>("/users"),
   ]);
-  return { pipelines, stages, dealFields, personFields };
+  return {
+    pipelines,
+    stages,
+    dealFields,
+    personFields,
+    users: users.data
+      .filter((u) => u.active_flag)
+      .map(({ id, name, active_flag }) => ({ id, name, active_flag })),
+  };
 }
 export function targetField(target: string, meta: Catalog) {
   const [entity, code] = target.split(":");
@@ -160,6 +175,8 @@ const NUMERIC = [
   "Maximum Purchase Price",
 ];
 export function validateMapping(config: IntegrationConfig, meta: Catalog) {
+  if (config.ownerId && !meta.users.some((u) => u.id === config.ownerId && u.active_flag))
+    throw new PipedriveError("Choose an active Pipedrive deal owner.");
   if (
     !meta.pipelines.some((p) => p.id === config.pipelineId) ||
     !meta.stages.some((s) => s.id === config.stageId && s.pipeline_id === config.pipelineId)
@@ -211,6 +228,7 @@ export function mappedBodies(
   };
   const deal: Record<string, unknown> = {
     title: `${payload["Client Name"]} — First Home [${leadId.slice(0, 12)}]`,
+    ...(config.ownerId ? { owner_id: config.ownerId } : {}),
     pipeline_id: config.pipelineId,
     stage_id: config.stageId,
     currency: "AUD",

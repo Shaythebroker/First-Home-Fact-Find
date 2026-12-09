@@ -11,12 +11,14 @@ import {
   saveConnection,
   saveMapping,
   sendLead,
+  assignDealOwner,
 } from "./integration.server";
 const id = z.string().min(1).max(100);
 const config = z
   .object({
     pipelineId: z.number().int().positive(),
     stageId: z.number().int().positive(),
+    ownerId: z.number().int().positive().optional(),
     mappings: z
       .array(
         z
@@ -57,6 +59,7 @@ const input = z.discriminatedUnion("action", [
     cursor: z.string().max(2000).optional(),
   }),
   z.object({ action: z.literal("send"), leadId: id }),
+  z.object({ action: z.literal("assignOwner"), leadId: id }),
   z.object({
     action: z.literal("reconcile"),
     leadId: id,
@@ -118,6 +121,9 @@ export async function handleAdmin(
         break;
       case "deals":
         result = await listDeals(data.pipelineId, data.cursor);
+        break;
+      case "assignOwner":
+        result = await assignDealOwner(data.leadId);
         break;
       case "send":
         result = await sendLead(data.leadId);

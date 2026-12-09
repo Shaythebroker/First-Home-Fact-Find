@@ -18,7 +18,12 @@ export const LEAD_FIELDS = [
 export type LeadField = (typeof LEAD_FIELDS)[number];
 export type LeadPayload = Record<LeadField, string | number>;
 export type Mapping = { source: LeadField; target: string; options?: Record<string, number> };
-export type IntegrationConfig = { pipelineId: number; stageId: number; mappings: Mapping[] };
+export type IntegrationConfig = {
+  pipelineId: number;
+  stageId: number;
+  ownerId?: number;
+  mappings: Mapping[];
+};
 export type PdField = {
   field_code: string;
   field_name: string;

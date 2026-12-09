@@ -18,9 +18,11 @@ test("verified leads persist before automatic Person → Deal delivery, with saf
     const { getSql } = await server.ssrLoadModule("/src/lib/db.ts");
     const { seal } = await server.ssrLoadModule("/src/lib/admin/crypto.ts");
     const { saveVerifiedLead } = await server.ssrLoadModule("/src/lib/lead-storage.server.ts");
-    const { sendLead } = await server.ssrLoadModule("/src/lib/admin/integration.server.ts");
+    const { sendLead, assignDealOwner } = await server.ssrLoadModule(
+      "/src/lib/admin/integration.server.ts",
+    );
     const sql = await getSql();
-    await sql`insert into admin_integrations(id,domain,token_ciphertext,config) values(1,'fixture.pipedrive.com',${seal("fixture-secret", process.env.ADMIN_ENCRYPTION_KEY)},'{"pipelineId":1,"stageId":2,"mappings":[]}'::jsonb)`;
+    await sql`insert into admin_integrations(id,domain,token_ciphertext,config) values(1,'fixture.pipedrive.com',${seal("fixture-secret", process.env.ADMIN_ENCRYPTION_KEY)},'{"pipelineId":1,"stageId":2,"ownerId":42,"mappings":[]}'::jsonb)`;
     let activeId = "success",
       fail = "",
       personCount = 0,
@@ -35,8 +37,15 @@ test("verified leads persist before automatic Person → Deal delivery, with saf
         stages: [{ id: 2, name: "Stage", pipeline_id: 1 }],
         dealFields: [],
         personFields: [],
+        users: [{ id: 42, name: "Target Owner", active_flag: true }],
       };
+      if (endpoint === "users") assert.equal(url.pathname, "/api/v1/users");
       if (lists[endpoint]) return Response.json({ success: true, data: lists[endpoint] });
+      if (init?.method === "PATCH") {
+        assert.equal(url.pathname, "/api/v2/deals/201");
+        assert.deepEqual(JSON.parse(init.body), { owner_id: 42 });
+        return Response.json({ success: true, data: { id: 201, owner_id: 42 } });
+      }
       const [lead] = await sql`select id from booking_leads where id=${activeId}`;
       assert.ok(lead, "lead must already be saved before any CRM write");
       writes.push(endpoint);
@@ -55,6 +64,7 @@ test("verified leads persist before automatic Person → Deal delivery, with saf
       assert.equal(endpoint, "deals");
       dealCount++;
       assert.equal(JSON.parse(init.body).person_id, 101);
+      assert.equal(JSON.parse(init.body).owner_id, 42);
       const [delivery] =
         await sql`select person_id from pipedrive_deliveries where lead_id=${activeId}`;
       assert.equal(delivery.person_id, 101, "person ID persisted before deal request");
@@ -88,6 +98,14 @@ test("verified leads persist before automatic Person → Deal delivery, with saf
     assert.ok(!JSON.stringify(activity).includes("fixture-secret"));
     await save();
     assert.equal(dealCount, 1);
+    const assigned = await assignDealOwner(activeId);
+    assert.equal(assigned.ownerName, "Target Owner");
+    assert.equal(dealCount, 1, "reassignment must not create another deal");
+    assert.ok(
+      (await sql`select action from lead_activity where lead_id=${activeId}`).some(
+        (e) => e.action === "pipedrive.owner_changed",
+      ),
+    );
     activeId = "rejected-person";
     fail = "person";
     await save();

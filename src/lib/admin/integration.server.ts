@@ -116,6 +116,7 @@ export async function sendLead(leadId: string, automatic = false) {
       domain: row.domain,
       pipelineId: config.pipelineId,
       stageId: config.stageId,
+      ownerId: config.ownerId ?? null,
     });
     const bodies = mappedBodies(lead.payload, config, await catalog(client), leadId);
     let personId = claimed[0].person_id;
@@ -133,6 +134,7 @@ export async function sendLead(leadId: string, automatic = false) {
       personId,
       pipelineId: config.pipelineId,
       stageId: config.stageId,
+      ownerId: config.ownerId ?? null,
     });
     writeStarted = true;
     const result = await client<{ id: number }>("/deals", "POST", {
@@ -212,4 +214,61 @@ export async function reconcileLead(leadId: string, dealId: number | null, confi
     await audit("pipedrive.retry_allowed", leadId);
   }
   return { saved: true };
+}
+
+export async function assignDealOwner(leadId: string) {
+  const { row, client } = await connection((event) =>
+    leadActivity(leadId, "pipedrive.api_response", event),
+  );
+  const config = configOf(row);
+  if (!config.ownerId) throw new AdminError("Select and save a deal owner in Integrations first.");
+  const users = await client<import("./pipedrive").PdUser[]>("/users");
+  const owner = users.data.find((u) => u.id === config.ownerId && u.active_flag);
+  if (!owner)
+    throw new AdminError(
+      "The selected owner is no longer active. Refresh the users in Integrations.",
+    );
+  const sql = await getSql();
+  const [delivery] = await sql<{
+    deal_id: number;
+    domain: string;
+    status: string;
+  }>`select deal_id,domain,status from pipedrive_deliveries where lead_id=${leadId}`;
+  if (
+    !delivery ||
+    delivery.status !== "sent" ||
+    delivery.domain !== row.domain ||
+    !delivery.deal_id
+  )
+    throw new AdminError("Only a sent deal in the connected Pipedrive account can be reassigned.");
+  await leadActivity(leadId, "pipedrive.owner_change_requested", {
+    dealId: delivery.deal_id,
+    ownerId: owner.id,
+    ownerName: owner.name,
+  });
+  try {
+    const result = await client<{ id: number; owner_id: number }>(
+      `/deals/${delivery.deal_id}`,
+      "PATCH",
+      { owner_id: owner.id },
+    );
+    if (result.data.owner_id !== owner.id)
+      throw new PipedriveError(
+        "Pipedrive did not confirm the requested owner. Check the deal before retrying.",
+      );
+    await leadActivity(leadId, "pipedrive.owner_changed", {
+      dealId: delivery.deal_id,
+      ownerId: owner.id,
+      ownerName: owner.name,
+    });
+    return { ownerName: owner.name, dealId: delivery.deal_id };
+  } catch (error) {
+    await leadActivity(leadId, "pipedrive.owner_change_attention", {
+      message:
+        error instanceof PipedriveError
+          ? error.message
+          : "Could not confirm owner change. Check Pipedrive before retrying.",
+    });
+    throw error;
+  }
 }

@@ -45,6 +45,8 @@ This saves **new** submissions after deployment. Previous webhook-only submissio
 
 1. Open **Integrations**. Enter your company's `yourcompany.pipedrive.com` domain and a personal API token, then **Save & test connection**. Use a token whose user has the required contact, deal and metadata permissions. An OAuth client secret is not a personal API token.
 2. Choose a **pipeline** and one of its **stages**.
+Choose **Deal owner** to explicitly assign new deals to an active Pipedrive user. Without a selection, Pipedrive uses the API account owner. This setting changes deal ownership only. To update a previously sent deal, open its lead and click **Apply saved deal owner**; the owner update and API response are recorded in its activity history.
+
 3. Map each desired lead field to a deal or contact custom field. Name, mobile and email always populate the contact's standard fields. Monetary fields use AUD. Income is annual; other repayments are monthly. Text, numeric, monetary, phone, single-option and multiple-option custom fields are supported. For option destinations, map every source option explicitly. Unmapped fields are retained in the dashboard but not sent to Pipedrive.
 4. **Save mapping**. Fetch existing deals to review the selected pipeline; additional pages can be loaded.
 5. New OTP-verified submissions are saved to the database and automatically sent using the saved configuration. The server creates a Person, persists its ID, then creates a Deal with that `person_id`. Delivery is awaited during the submission request. A Pipedrive failure does not remove the saved lead or prevent the existing webhook attempt.

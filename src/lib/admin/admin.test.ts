@@ -18,6 +18,7 @@ const key = "12".repeat(32),
   field = "a".repeat(40),
   enumField = "b".repeat(40);
 const meta: Catalog = {
+  users: [{ id: 42, name: "Target Owner", active_flag: true }],
   pipelines: [{ id: 1, name: "Sales" }],
   stages: [{ id: 2, name: "New", pipeline_id: 1 }],
   dealFields: [
@@ -233,4 +234,22 @@ test("database enforces idempotent leads, OTP replay prevention and single deliv
   } finally {
     await db.close();
   }
+});
+
+test("deal owner is explicit and must be an active account user", () => {
+  const bodies = mappedBodies(payload, { ...config, ownerId: 42 }, meta, "owner-test");
+  assert.equal(bodies.deal.owner_id, 42);
+  assert.equal(bodies.person.owner_id, undefined);
+  assert.throws(
+    () => validateMapping({ ...config, ownerId: 99 }, meta),
+    /active Pipedrive deal owner/,
+  );
+  assert.throws(
+    () =>
+      validateMapping(
+        { ...config, ownerId: 42 },
+        { ...meta, users: [{ id: 42, name: "Inactive", active_flag: false }] },
+      ),
+    /active Pipedrive deal owner/,
+  );
 });
