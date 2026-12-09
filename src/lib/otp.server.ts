@@ -11,6 +11,7 @@ import {
   withOtpStore,
 } from "@/lib/otp-events.server";
 import { bookingContactSchema } from "@/lib/booking-contact";
+import { saveVerifiedLead } from "@/lib/lead-storage.server";
 import { verifyAndDeliver } from "@/lib/verified-webhook.server";
 import { toAustralianMobile } from "@/lib/phone";
 import { assertBookingMutationRequest } from "@/lib/same-site.server";
@@ -409,6 +410,7 @@ export async function checkVerification(
 
   try {
     return await verifyAndDeliver({
+      saveLead: saveVerifiedLead,
       answers,
       contact,
       mobile: phone,

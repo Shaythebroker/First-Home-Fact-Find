@@ -151,36 +151,23 @@ async function ensureOtpEventsTable(client: {
 async function migrateNeonPool(pool: import("pg").Pool): Promise<void> {
   const client = await pool.connect();
   try {
-    await client.query(
-      "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
-    );
+    // Transaction-scoped locks also work through Neon's pooled endpoint.
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(730030)");
+    await client.query("create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())");
     const doneRows = await client.query<{ name: string }>("select name from _migrations");
-    const done = doneRows.rows.map((r) => r.name);
     const migrations = loadMigrationSql();
-    const pending = pendingMigrations(Object.keys(migrations), done);
-    if (pending.length === 0 && Object.keys(migrations).length === 0) {
-      console.warn("[db] no migrations/*.sql in server bundle — ensuring otp_events directly");
-      await ensureOtpEventsTable(client);
-      return;
-    }
+    const pending = pendingMigrations(Object.keys(migrations), doneRows.rows.map(row => row.name));
     for (const { name, path } of pending) {
-      try {
-        await client.query("begin");
-        await client.query(migrationText(migrations[path]));
-        await client.query("insert into _migrations (name) values ($1)", [name]);
-        await client.query("commit");
-        console.info("[db] applied migration", name);
-      } catch (err) {
-        try {
-          await client.query("rollback");
-        } catch {
-          // keep original error
-        }
-        throw err;
-      }
+      await client.query(migrationText(migrations[path]));
+      await client.query("insert into _migrations (name) values ($1)", [name]);
     }
-    // Always idempotently ensure OTP schema even if an older DB skipped files.
     await ensureOtpEventsTable(client);
+    await client.query("commit");
+    for (const { name } of pending) console.info("[db] applied migration", name);
+  } catch (err) {
+    try { await client.query("rollback"); } catch { /* Preserve the original failure. */ }
+    throw err;
   } finally {
     client.release();
   }
@@ -196,7 +183,7 @@ function createNeonSql(): Promise<Sql> {
     types.setTypeParser(OID_INT8, Number);
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
-    const pool = new Pool({ connectionString: url });
+    const pool = new Pool({ connectionString: url, max: 3, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000 });
     globalRef.__pgPool__ = pool;
     await migrateNeonPool(pool);
     return toSql(async <T>(text: string, params: unknown[]) => {

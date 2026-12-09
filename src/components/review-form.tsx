@@ -397,7 +397,7 @@ export function ReviewForm({ onBooked }: { onBooked: () => void }) {
         {error ? <p className="text-sm text-negative">{error}</p> : null}
         <p className="text-sm leading-relaxed text-muted">
           We’ll text a code to check this mobile. After successful verification, your name, email,
-          calculator answers, maximum purchase price and mobile will be sent to Simpli Finance
+          calculator answers, maximum purchase price and mobile will be saved by Simpli Finance and sent
           through Webhook.site before the calendar opens. Booking does not add you to a marketing
           list.{" "}
           <Link

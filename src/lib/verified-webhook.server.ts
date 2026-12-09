@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import type { LeadPayload } from "./admin/fields.ts";
 import { bookingContactSchema } from "./booking-contact.ts";
 import { calculatePurchaseRange } from "./purchase-range.ts";
 import { parseAmount } from "./capacity.ts";
@@ -73,6 +74,12 @@ export async function verifyAndDeliver(options: {
   remember: (token: string) => void;
   verify: () => Promise<VerificationResult>;
   fetcher?: typeof fetch;
+  saveLead?: (lead: {
+    id: string;
+    payload: LeadPayload;
+    answers: unknown;
+    verifiedAt: string;
+  }) => Promise<void>;
 }): Promise<{ ok: true; mobile: string } | { ok: false; error: string }> {
   const parsed = bookingAnswersSchema.safeParse(options.answers);
   if (!parsed.success)
@@ -144,6 +151,15 @@ export async function verifyAndDeliver(options: {
     // This signed HttpOnly receipt allows a failed webhook to be retried without
     // asking Twilio to consume an already-approved (single-use) code again.
     options.remember(encodeReceipt(receipt, options.secret));
+  }
+  try {
+    await options.saveLead?.({ id, payload, answers: parsed.data, verifiedAt: receipt.verifiedAt });
+  } catch {
+    console.error("[booking] lead storage failed");
+    return {
+      ok: false,
+      error: "Your mobile is verified, but we couldn’t save your details. Select Next to retry.",
+    };
   }
   if (receipt.delivered) return { ok: true, mobile: options.mobile };
   try {

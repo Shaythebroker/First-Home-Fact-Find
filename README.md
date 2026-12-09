@@ -26,7 +26,7 @@ Open the URL printed in the terminal (defaults to port `3847`).
 ## Notes
 
 - Draft answers stay in browser `sessionStorage`. After successful OTP verification, the 15 mapped contact and calculator fields are POSTed to the configured webhook.
-- Auth is off by default (see `.grok/app-env.json`).
+- The calculator remains public. `/admin` has separate environment-configured password + TOTP authentication; see [admin setup](docs/admin-setup.md).
 - Without `DATABASE_URL` (or `APP_DATABASE_URL`), the app uses embedded PGLite for general persistence. Booking SMS MFA rate limits fall back to process memory so text verification still works when managed Postgres is not injected into the live runtime.
 - Booking SMS needs bound secrets: `BOOKING_OTP_SECRET`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`.
 
@@ -38,7 +38,7 @@ to the receiving HTTPS endpoint. Never use a `VITE_` prefix. A temporary server-
 Webhook.site fallback is currently included for testing at the project owner's
 request. Remove that fallback after configuring the Production variable, and rotate
 the test destination because its URL remains in public Git history. This integration
-does not require a database and does not include an admin panel.
+now saves verified leads in PostgreSQL before forwarding them. Production requires `DATABASE_URL`. The admin dashboard and Pipedrive integration are documented in [admin setup](docs/admin-setup.md).
 
 Name and email are required before sending SMS. Only the mobile is OTP-verified.
 After Twilio approves the code, the server POSTs a flat JSON object with exactly
@@ -78,10 +78,14 @@ A signed, HttpOnly, short-lived receipt binds approval to the phone, visitor,
 challenge, contact details and answer snapshot. It permits retrying webhook delivery after Twilio
 consumes the code. A delivered receipt suppresses subsequent identical sends.
 
-Without durable storage, exactly-once delivery cannot be guaranteed: an ambiguous
+Lead storage is idempotent, but exactly-once webhook delivery cannot be guaranteed: an ambiguous
 network timeout or concurrent retry may deliver more than once. Receivers should
 deduplicate using the `Idempotency-Key` header. There is no background
 queue; the visitor must retry a failure before the 30-minute challenge expires.
 
 Tests: `npm run test:webhook`. Tests stub Twilio approval and the receiver; they do
 not send SMS or customer data.
+
+## Admin dashboard and Pipedrive
+
+See [setup, credentials, two-factor authentication and field mapping](docs/admin-setup.md). Generate your private login values with `npm run admin:setup`; never store a plain-text admin password in Vercel.

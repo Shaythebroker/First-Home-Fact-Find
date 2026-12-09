@@ -225,3 +225,51 @@ test("maximum price matches the known results-page example", async () => {
   const body = JSON.parse(String(h.requests[0].init.body));
   assert.equal(body["Maximum Purchase Price"], 664000);
 });
+
+test("verified lead is persisted before webhook delivery", async () => {
+  const h = harness();
+  const order: string[] = [];
+  await verifyAndDeliver({
+    ...h.options,
+    verify: async () => {
+      order.push("verify");
+      return { ok: true };
+    },
+    saveLead: async (lead) => {
+      order.push("save");
+      assert.equal(lead.payload["Client Name"], "Test Client");
+      assert.equal(Object.keys(lead.payload).length, 15);
+    },
+    fetcher: (async () => {
+      order.push("webhook");
+      return new Response("ok");
+    }) as typeof fetch,
+  });
+  assert.deepEqual(order, ["verify", "save", "webhook"]);
+});
+test("storage failure blocks webhook and retries with the signed OTP receipt", async () => {
+  const h = harness();
+  let fail = true;
+  const saveLead = async () => {
+    if (fail) throw new Error("database unavailable");
+  };
+  assert.equal((await verifyAndDeliver({ ...h.options, saveLead })).ok, false);
+  assert.equal(h.requests.length, 0);
+  assert.ok(h.options.receipt);
+  fail = false;
+  assert.equal((await verifyAndDeliver({ ...h.options, saveLead })).ok, true);
+  assert.equal(h.checks(), 1);
+  assert.equal(h.requests.length, 1);
+});
+test("rejected OTP never persists a lead", async () => {
+  const h = harness();
+  let saved = false;
+  await verifyAndDeliver({
+    ...h.options,
+    verify: async () => ({ ok: false, error: "bad OTP" }),
+    saveLead: async () => {
+      saved = true;
+    },
+  });
+  assert.equal(saved, false);
+});

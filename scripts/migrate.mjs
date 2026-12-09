@@ -3,7 +3,7 @@
  * Deploy-time database migrator (node-postgres, `pg`).
  *
  * Runs during `npm run build` — on every Vercel deploy — applying pending files
- * in ../migrations to DATABASE_URL. Each file is applied in one transaction and
+ * in ../migrations to DATABASE_URL. Pending files are applied in one transaction and
  * recorded in a `_migrations` table, so it runs once and is safe to re-run.
  *
  * The read is non-recursive, so the opt-in auth schema under migrations/auth/
@@ -42,38 +42,26 @@ async function main() {
     return;
   }
 
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10000 });
   const client = await pool.connect();
   try {
-    await client.query(
-      "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
-    );
-    const applied = (await client.query("SELECT name FROM _migrations")).rows.map(
-      (r) => r.name,
-    );
-
-    let count = 0;
-    for (const { name } of pendingMigrations(entries, applied)) {
+    await client.query("BEGIN");
+    // Share the runtime migration lock; compatible with transaction pooling.
+    await client.query("select pg_advisory_xact_lock(730030)");
+    await client.query("CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+    const applied = (await client.query("SELECT name FROM _migrations")).rows.map(row => row.name);
+    const pending = pendingMigrations(entries, applied);
+    for (const { name } of pending) {
       const text = await readFile(join(migrationsDir, name), "utf8");
-      try {
-        await client.query("BEGIN");
-        // pg's simple-query protocol runs a whole multi-statement file at once.
-        await client.query(text);
-        await client.query("INSERT INTO _migrations (name) VALUES ($1)", [name]);
-        await client.query("COMMIT");
-      } catch (err) {
-        console.error(`[migrate] error applying ${name}`);
-        try {
-          await client.query("ROLLBACK");
-        } catch {
-          // ROLLBACK fails when the connection died — keep the original error.
-        }
-        throw err;
-      }
-      console.log(`[migrate] applied ${name}`);
-      count += 1;
+      await client.query(text);
+      await client.query("INSERT INTO _migrations (name) VALUES ($1)", [name]);
     }
-    console.log(count ? `[migrate] done — ${count} migration(s) applied.` : "[migrate] up to date.");
+    await client.query("COMMIT");
+    for (const { name } of pending) console.log(`[migrate] applied ${name}`);
+    console.log(pending.length ? `[migrate] done — ${pending.length} migration(s) applied.` : "[migrate] up to date.");
+  } catch (err) {
+    try { await client.query("ROLLBACK"); } catch { /* Preserve the original failure. */ }
+    throw err;
   } finally {
     client.release();
     await pool.end();
