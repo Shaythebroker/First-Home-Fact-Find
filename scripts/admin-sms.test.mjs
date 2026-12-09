@@ -63,7 +63,7 @@ test("admin SMS requires password and a bound, unexpired single-use challenge; T
       if (outage) throw new Error("simulated outage");
       if (String(input).endsWith("/Verifications")) {
         sends++;
-        assert.equal(body.get("To"), "+61468088467");
+        assert.equal(body.get("To"), "+61409700998");
         assert.equal(body.get("Channel"), "sms");
         return Response.json({ sid, status: "pending" });
       }
@@ -126,9 +126,8 @@ test("admin SMS requires password and a bound, unexpired single-use challenge; T
     assert.equal((await finish()).ok, false);
     await reset();
     await start();
-    process.env.ADMIN_PHONE_NUMBER = "+61400000000";
+    await sql`update admin_sms_challenges set credential_version='previous-phone-configuration'`;
     assert.equal((await finish()).ok, false);
-    process.env.ADMIN_PHONE_NUMBER = "+61468088467";
     await reset();
     await start();
     await finish("000000");

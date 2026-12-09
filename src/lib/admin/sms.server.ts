@@ -4,12 +4,7 @@ import { digest } from "./crypto.ts";
 
 // The registered destination is server-controlled, never supplied by the login form.
 export function adminPhone() {
-  const phone = process.env.ADMIN_PHONE_NUMBER?.trim() || "+61468088467";
-  if (!/^\+[1-9]\d{7,14}$/.test(phone))
-    throw new AdminError(
-      "The admin SMS phone is not configured correctly. Use Google Authenticator instead.",
-    );
-  return phone;
+  return "+61409700998";
 }
 export async function adminTwilio(
   path: "Verifications" | "VerificationCheck",

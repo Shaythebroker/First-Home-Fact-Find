@@ -5,7 +5,7 @@ import { getSql, hasPostgresUrl, withTransaction } from "../db";
 import { digest, matchTotp, verifyPassword } from "./crypto.ts";
 import { AdminError } from "./errors.ts";
 export { AdminError } from "./errors.ts";
-import { sendAdminSms, checkAdminSms } from "./sms.server";
+import { adminPhone, sendAdminSms, checkAdminSms } from "./sms.server";
 const COOKIE = process.env.NODE_ENV === "production" ? "__Host-fhc-admin" : "fhc-admin-dev";
 const HOURS = 8;
 const SMS_COOKIE =
@@ -30,9 +30,7 @@ export function adminConfig() {
     username,
     hash,
     totp,
-    version: digest(
-      `${username}:${hash}:${totp}:${process.env.ADMIN_PHONE_NUMBER?.trim() || "+61468088467"}`,
-    ),
+    version: digest(`${username}:${hash}:${totp}:${adminPhone()}`),
   };
 }
 export function protectRequest() {

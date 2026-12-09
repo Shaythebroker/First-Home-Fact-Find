@@ -74,7 +74,7 @@ Production migrations run at build and on database startup, serialized by a Post
 
 ## Admin SMS sign-in
 
-SMS is the primary second factor; Google Authenticator remains a password-protected backup. The registered phone is `+61468088467` (server-only default); optionally override it with `ADMIN_PHONE_NUMBER` in E.164 format. The existing `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` supply Twilio Verify credentials. They never reach the browser.
+SMS is the primary second factor; Google Authenticator remains a password-protected backup. The registered phone is `+61409700998`, configured server-side in `adminPhone()`. Legacy `ADMIN_PHONE_NUMBER` overrides are ignored so a stale environment value cannot route login codes to a removed number. The existing `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` supply Twilio Verify credentials. They never reach the browser.
 
 Enter username/password and select **Send login code**, then enter the six-digit SMS code. The server stores a hashed random challenge in Postgres and a separate HttpOnly, Strict cookie; no admin session is issued before Twilio approves the bound verification SID. Challenges expire after ten minutes with at most five checks. Sends are limited to one per minute, three per fifteen minutes, and ten per day, reserved atomically before contacting Twilio. Resends do not reset expiry or check budgets. Authenticator backup retains replay protection. Changing credentials or the registered phone revokes sessions and pending challenges. Login/SMS events appear in Security without phone numbers, passwords, or codes.
 
