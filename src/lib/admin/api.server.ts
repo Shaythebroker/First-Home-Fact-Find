@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { getSql } from "../db";
-import { AdminError, login, logout, protectRequest, requireAdmin, session } from "./auth.server";
+import {
+  AdminError,
+  login,
+  logout,
+  protectRequest,
+  requireAdmin,
+  session,
+  startSmsLogin,
+  resendSmsLogin,
+  finishSmsLogin,
+} from "./auth.server";
 import { LEAD_FIELDS, type IntegrationConfig } from "./fields.ts";
 import { PipedriveError } from "./pipedrive.ts";
 import {
@@ -40,6 +50,13 @@ const input = z.discriminatedUnion("action", [
     password: z.string().min(1).max(256),
     code: z.string().regex(/^\d{6}$/),
   }),
+  z.object({
+    action: z.literal("startSmsLogin"),
+    username: z.string().trim().min(1).max(150),
+    password: z.string().min(1).max(256),
+  }),
+  z.object({ action: z.literal("resendSmsLogin") }),
+  z.object({ action: z.literal("finishSmsLogin"), code: z.string().regex(/^\d{6}$/) }),
   z.object({ action: z.literal("logout") }),
   z.object({
     action: z.literal("leads"),
@@ -80,6 +97,11 @@ export async function handleAdmin(
     if (data.action === "status") return { ok: true, data: await session() };
     if (data.action === "login")
       return { ok: true, data: await login(data.username, data.password, data.code) };
+    if (data.action === "startSmsLogin")
+      return { ok: true, data: await startSmsLogin(data.username, data.password) };
+    if (data.action === "resendSmsLogin") return { ok: true, data: await resendSmsLogin() };
+    if (data.action === "finishSmsLogin")
+      return { ok: true, data: await finishSmsLogin(data.code) };
     await requireAdmin();
     let result: unknown;
     switch (data.action) {

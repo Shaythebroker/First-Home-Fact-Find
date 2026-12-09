@@ -71,3 +71,11 @@ npm run build
 Tests cover password hashing, RFC TOTP vectors, authenticated encryption, origin checks, field mappings, metadata pagination, uncertain writes, database replay/duplicate constraints, OTP rejection, and storage-before-webhook ordering. Automated Pipedrive tests use simulated responses; a real account must be connected and tested separately.
 
 Production migrations run at build and on database startup, serialized by a PostgreSQL advisory lock. `0003_admin_leads.sql` adds lead, session, login rate-limit, TOTP replay, integration, delivery, and audit tables. Verify the Vercel deploy logs report successful migrations and the deployment is Ready before testing real leads.
+
+## Admin SMS sign-in
+
+SMS is the primary second factor; Google Authenticator remains a password-protected backup. The registered phone is `+61468088467` (server-only default); optionally override it with `ADMIN_PHONE_NUMBER` in E.164 format. The existing `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` supply Twilio Verify credentials. They never reach the browser.
+
+Enter username/password and select **Send login code**, then enter the six-digit SMS code. The server stores a hashed random challenge in Postgres and a separate HttpOnly, Strict cookie; no admin session is issued before Twilio approves the bound verification SID. Challenges expire after ten minutes with at most five checks. Sends are limited to one per minute, three per fifteen minutes, and ten per day, reserved atomically before contacting Twilio. Resends do not reset expiry or check budgets. Authenticator backup retains replay protection. Changing credentials or the registered phone revokes sessions and pending challenges. Login/SMS events appear in Security without phone numbers, passwords, or codes.
+
+Public booking SMS endpoints cannot create admin sessions. Admin SMS never saves a lead, calls a webhook, or sends data to Pipedrive. The first deployment of SMS support invalidates existing admin sessions; sign in again.

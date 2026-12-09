@@ -113,6 +113,15 @@ export function AdminPanel() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [loginMethod, setLoginMethod] = useState<"sms" | "authenticator">("sms");
+  const [smsStep, setSmsStep] = useState<{ maskedPhone: string } | null>(null);
+  const [resendAfter, setResendAfter] = useState(0);
+  const [clock, setClock] = useState(Date.now());
+  useEffect(() => {
+    if (!smsStep) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [smsStep]);
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [code, setCode] = useState("");
@@ -202,7 +211,19 @@ export function AdminPanel() {
   async function signIn(event: FormEvent) {
     event.preventDefault();
     await run(async () => {
-      setUser(await api({ action: "login", username, password, code }));
+      if (loginMethod === "sms" && !smsStep) {
+        setSmsStep(await api({ action: "startSmsLogin", username, password }));
+        setResendAfter(Date.now() + 60000);
+      } else {
+        setUser(
+          await api(
+            loginMethod === "sms"
+              ? { action: "finishSmsLogin", code }
+              : { action: "login", username, password, code },
+          ),
+        );
+        setSmsStep(null);
+      }
       setPassword("");
       setCode("");
     });
@@ -265,48 +286,107 @@ export function AdminPanel() {
           <span className="admin-eyebrow">PRIVATE WORKSPACE</span>
           <h1>Welcome back</h1>
           <p>Sign in to review leads and manage your integrations.</p>
+          <p>
+            {loginMethod === "sms"
+              ? "SMS is your primary verification method."
+              : "Google Authenticator backup"}
+          </p>
           <form onSubmit={signIn}>
-            <label>
-              Username
-              <input
-                autoComplete="username"
-                required
-                maxLength={150}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                maxLength={256}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <label>
-              Authenticator code
-              <input
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                required
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-              />
-            </label>
-            <p className="admin-hint">
-              Enter the six-digit code from your authenticator app. This is separate from the lead
-              form’s SMS verification.
-            </p>
+            {(!smsStep || loginMethod === "authenticator") && (
+              <>
+                <label>
+                  Username
+                  <input
+                    autoComplete="username"
+                    required
+                    maxLength={150}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    maxLength={256}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {(smsStep || loginMethod === "authenticator") && (
+              <>
+                <label>
+                  {loginMethod === "sms" ? "SMS code" : "Google Authenticator code"}
+                  <input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    required
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  />
+                </label>
+                <p className="admin-hint">
+                  {loginMethod === "sms"
+                    ? `Enter the code sent to ${smsStep?.maskedPhone}. Your sign-in expires after 10 minutes.`
+                    : "Enter the six-digit code from Google Authenticator."}
+                </p>
+              </>
+            )}
             <button className="admin-primary" disabled={busy}>
-              {busy ? "Signing in…" : "Sign in securely"}
+              {busy
+                ? "Please wait…"
+                : loginMethod === "sms" && !smsStep
+                  ? "Send login code"
+                  : "Verify & sign in"}
             </button>
           </form>
+          {loginMethod === "sms" && smsStep && (
+            <button
+              disabled={busy || clock < resendAfter}
+              onClick={() =>
+                run(async () => {
+                  await api({ action: "resendSmsLogin" });
+                  setResendAfter(Date.now() + 60000);
+                  setNotice("SMS code sent again.");
+                })
+              }
+            >
+              {clock < resendAfter
+                ? `Resend in ${Math.ceil((resendAfter - clock) / 1000)}s`
+                : "Resend SMS code"}
+            </button>
+          )}
+          <button
+            disabled={busy}
+            onClick={() => {
+              setLoginMethod(loginMethod === "sms" ? "authenticator" : "sms");
+              setSmsStep(null);
+              setCode("");
+              setPassword("");
+              setError("");
+              setNotice("");
+            }}
+          >
+            {loginMethod === "sms" ? "Use Google Authenticator instead" : "Use SMS instead"}
+          </button>
+          {smsStep && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                setSmsStep(null);
+                setCode("");
+                setError("");
+              }}
+            >
+              Start again
+            </button>
+          )}
         </section>
       ) : (
         <>
@@ -944,9 +1024,10 @@ export function AdminPanel() {
               <section className="admin-card">
                 <h2>Two-factor authentication is required</h2>
                 <p>
-                  Every sign-in requires your password and an authenticator code. Sessions expire
-                  after eight hours. Changing your environment-configured credentials invalidates
-                  existing sessions after redeployment.
+                  Every sign-in requires your password and an SMS code, or Google Authenticator as a
+                  backup. SMS is sent to the registered administrator phone. Sessions expire after
+                  eight hours. Changing your environment-configured credentials invalidates existing
+                  sessions after redeployment.
                 </p>
                 <p>
                   Manage credentials through Vercel Production environment variables. Passwords are
