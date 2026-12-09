@@ -1,3 +1,5 @@
+import { leadActivity } from "./activity.server";
+import type { ApiResponse } from "./pipedrive.ts";
 import { getSql } from "../db";
 import { AdminError, audit } from "./auth.server";
 import { seal, unseal } from "./crypto.ts";
@@ -25,7 +27,7 @@ export async function integration() {
     await sql<Stored>`select domain,token_ciphertext,config from admin_integrations where id=1`;
   return row;
 }
-async function connection() {
+async function connection(observe?: (event: ApiResponse) => Promise<void>) {
   const row = await integration();
   if (!row) throw new AdminError("Connect Pipedrive first.");
   let token: string;
@@ -37,7 +39,7 @@ async function connection() {
       "The saved token could not be decrypted. Re-enter it using the current encryption key.",
     );
   }
-  return { row, client: pdClient(row.domain, token) };
+  return { row, client: pdClient(row.domain, token, fetch, observe) };
 }
 export async function saveConnection(domainInput: string, token: string) {
   const domain = pipedriveHost(domainInput),
@@ -88,27 +90,37 @@ function configOf(row: Stored): IntegrationConfig {
     throw new AdminError("Save a pipeline, stage and field mapping first.");
   return row.config as IntegrationConfig;
 }
-export async function sendLead(leadId: string) {
-  const { row, client } = await connection(),
+export async function sendLead(leadId: string, automatic = false) {
+  const { row, client } = await connection((event) =>
+      leadActivity(leadId, "pipedrive.api_response", event),
+    ),
     config = configOf(row),
     sql = await getSql();
   const [lead] = await sql<{
     payload: LeadPayload;
   }>`select payload from booking_leads where id=${leadId}`;
   if (!lead) throw new AdminError("Lead not found.");
-  const bodies = mappedBodies(lead.payload, config, await catalog(client), leadId);
   // Atomic claim prevents simultaneous clicks/workers from creating multiple deals.
   const claimed = await sql<{
     person_id: number | null;
-  }>`insert into pipedrive_deliveries(lead_id,domain,status) values(${leadId},${row.domain},'sending') on conflict(lead_id) do update set status='sending',error=null,updated_at=now() where pipedrive_deliveries.status='failed' and pipedrive_deliveries.domain=excluded.domain returning person_id`;
+  }>`insert into pipedrive_deliveries(lead_id,domain,status) values(${leadId},${row.domain},'sending') on conflict(lead_id) do update set status='sending',error=null,updated_at=now() where pipedrive_deliveries.status='failed' and ${!automatic} and pipedrive_deliveries.domain=excluded.domain returning person_id`;
+  if (!claimed.length && automatic) return null;
   if (!claimed.length)
     throw new AdminError(
       "This lead was already sent or is awaiting review. Refresh its status before continuing.",
     );
   let writeStarted = false;
   try {
+    await leadActivity(leadId, "pipedrive.delivery_started", {
+      mode: automatic ? "automatic" : "manual",
+      domain: row.domain,
+      pipelineId: config.pipelineId,
+      stageId: config.stageId,
+    });
+    const bodies = mappedBodies(lead.payload, config, await catalog(client), leadId);
     let personId = claimed[0].person_id;
     if (!personId) {
+      await leadActivity(leadId, "pipedrive.person_requested");
       writeStarted = true;
       const result = await client<{ id: number }>("/persons", "POST", bodies.person);
       if (!Number.isSafeInteger(result.data.id))
@@ -116,6 +128,12 @@ export async function sendLead(leadId: string) {
       personId = result.data.id;
       await sql`update pipedrive_deliveries set person_id=${personId},updated_at=now() where lead_id=${leadId}`;
     }
+    await leadActivity(leadId, "pipedrive.person_ready", { personId });
+    await leadActivity(leadId, "pipedrive.deal_requested", {
+      personId,
+      pipelineId: config.pipelineId,
+      stageId: config.stageId,
+    });
     writeStarted = true;
     const result = await client<{ id: number }>("/deals", "POST", {
       ...bodies.deal,
@@ -124,18 +142,42 @@ export async function sendLead(leadId: string) {
     if (!Number.isSafeInteger(result.data.id))
       throw new PipedriveError("Pipedrive returned no deal ID.", true);
     await sql`update pipedrive_deliveries set status='sent',deal_id=${result.data.id},error=null,updated_at=now() where lead_id=${leadId}`;
+    await leadActivity(leadId, "pipedrive.delivery_sent", { personId, dealId: result.data.id });
     await audit("pipedrive.lead_sent", leadId);
     return { dealId: result.data.id, domain: row.domain };
   } catch (err) {
     const uncertain = err instanceof PipedriveError ? err.uncertain : writeStarted;
     const message =
       err instanceof PipedriveError ? err.message : "Delivery could not be confirmed.";
-    await sql`update pipedrive_deliveries set status=${uncertain ? "review" : "failed"},error=${message},updated_at=now() where lead_id=${leadId}`;
+    await sql`update pipedrive_deliveries set status=${uncertain ? "review" : "failed"},error=${message},updated_at=now() where lead_id=${leadId} and status='sending'`;
+    await leadActivity(
+      leadId,
+      uncertain ? "pipedrive.review_required" : "pipedrive.delivery_failed",
+      { message },
+    );
     throw new AdminError(
       uncertain
         ? `${message} Check Pipedrive for the contact/deal before resolving this lead in the dashboard.`
         : message,
     );
+  }
+}
+// Await delivery within the verified submission request; never use an untracked background promise.
+// A CRM outage must not discard the saved lead or fail a successfully verified submission.
+export async function automaticallySendLead(leadId: string) {
+  try {
+    await sendLead(leadId, true);
+  } catch (error) {
+    try {
+      await leadActivity(leadId, "pipedrive.automatic_delivery_attention", {
+        message:
+          error instanceof AdminError || error instanceof PipedriveError
+            ? error.message
+            : "Automatic delivery could not be completed. Review the delivery status before retrying.",
+      });
+    } catch {
+      console.error("[pipedrive] could not record automatic delivery failure");
+    }
   }
 }
 export async function reconcileLead(leadId: string, dealId: number | null, confirmNoDeal: boolean) {
@@ -160,11 +202,13 @@ export async function reconcileLead(leadId: string, dealId: number | null, confi
   if (dealId) {
     const { data } = await client<{ id: number; person_id: number | null }>(`/deals/${dealId}`);
     await sql`update pipedrive_deliveries set status='sent',deal_id=${data.id},person_id=coalesce(${data.person_id},person_id),error=null,updated_at=now() where lead_id=${leadId}`;
+    await leadActivity(leadId, "pipedrive.existing_deal_linked", { dealId });
     await audit("pipedrive.existing_deal_linked", leadId);
   } else {
     if (!confirmNoDeal)
       throw new AdminError("Confirm that no deal was created before allowing a retry.");
     await sql`update pipedrive_deliveries set status='failed',error='Administrator checked Pipedrive and allowed retry.',updated_at=now() where lead_id=${leadId}`;
+    await leadActivity(leadId, "pipedrive.retry_allowed");
     await audit("pipedrive.retry_allowed", leadId);
   }
   return { saved: true };

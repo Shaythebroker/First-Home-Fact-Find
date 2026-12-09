@@ -45,6 +45,68 @@ const format = (key: string, value: string | number) =>
         maximumFractionDigits: 2,
       }).format(value)
     : String(value || (typeof value === "number" ? 0 : "—"));
+type Activity = { id: number; action: string; details: unknown; created_at: string };
+function LeadActivity({ lead }: { lead: Lead }) {
+  const [items, setItems] = useState<Activity[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    setItems([]);
+    adminRequest({ data: { action: "activity", leadId: lead.id } })
+      .then((result) => {
+        if (!active) return;
+        if (result.ok) setItems(JSON.parse(result.json));
+        else setError(result.error);
+      })
+      .catch(() => {
+        if (active) setError("Could not load lead activity.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lead, refresh]);
+  return (
+    <section className="admin-activity">
+      <div className="admin-title">
+        <h3>Activity & API responses</h3>
+        <button disabled={loading} onClick={() => setRefresh((v) => v + 1)}>
+          Refresh activity
+        </button>
+      </div>
+      <p>
+        Newest first · latest 100 events. API responses are redacted and size-limited. Times are
+        Sydney time.
+      </p>
+      <p>
+        Person ID: {lead.person_id ?? "Not created"} · Deal ID: {lead.deal_id ?? "Not created"}
+      </p>
+      {loading && <p>Loading activity…</p>}
+      {error && <p role="alert">{error}</p>}
+      {!loading && !error && items.length === 0 && (
+        <p>No recorded activity. Older leads may predate activity tracking.</p>
+      )}
+      {items.map((item) => (
+        <details key={item.id}>
+          <summary>
+            {date(item.created_at)} ·{" "}
+            {item.action
+              .replace(/^pipedrive\./, "Pipedrive: ")
+              .replace(/^lead\./, "Lead: ")
+              .replaceAll("_", " ")}
+          </summary>
+          <pre>{JSON.stringify(item.details, null, 2)}</pre>
+        </details>
+      ))}
+    </section>
+  );
+}
 export function AdminPanel() {
   const [user, setUser] = useState<{ username: string } | null>(null),
     [ready, setReady] = useState(false),
@@ -409,6 +471,7 @@ export function AdminPanel() {
                       </div>
                     ))}
                   </dl>
+                  <LeadActivity key={selected.id} lead={selected} />
                   {selected.delivery_error && (
                     <p className="admin-inline-error">{selected.delivery_error}</p>
                   )}
@@ -488,8 +551,9 @@ export function AdminPanel() {
                   ) : (
                     <div className="admin-send">
                       <p>
-                        Creates a contact and deal using the saved pipeline and mapping. Name, email
-                        and mobile always populate the contact.
+                        New verified submissions send automatically. Use this action to send older
+                        leads or retry a rejected delivery. Creates a person first, then a deal
+                        linked to that person. Name, email and mobile always populate the contact.
                       </p>
                       {!overview?.integration.configured ? (
                         <button onClick={() => setTab("integrations")}>

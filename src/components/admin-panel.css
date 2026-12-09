@@ -446,3 +446,25 @@
     flex-basis: 100%;
   }
 }
+
+.admin-activity {
+  margin-block: 24px;
+}
+.admin-activity details {
+  border-top: 1px solid #dce4e2;
+  padding: 12px 0;
+}
+.admin-activity summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.admin-activity pre {
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f3f6f5;
+  padding: 16px;
+  border-radius: 8px;
+  font-size: 12px;
+}

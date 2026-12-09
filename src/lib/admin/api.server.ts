@@ -63,6 +63,7 @@ const input = z.discriminatedUnion("action", [
     dealId: z.number().int().positive().nullable(),
     confirmNoDeal: z.boolean(),
   }),
+  z.object({ action: z.literal("activity"), leadId: id }),
   z.object({ action: z.literal("security") }),
 ]);
 export async function handleAdmin(
@@ -124,6 +125,12 @@ export async function handleAdmin(
       case "reconcile":
         result = await reconcileLead(data.leadId, data.dealId, data.confirmNoDeal);
         break;
+      case "activity": {
+        const sql = await getSql();
+        result =
+          await sql`select id,action,details,created_at from lead_activity where lead_id=${data.leadId} order by id desc limit 100`;
+        break;
+      }
       case "security": {
         const sql = await getSql();
         result = {

@@ -23,7 +23,36 @@ export function pipedriveHost(value: string) {
     throw new PipedriveError("Enter your company domain, such as yourcompany.pipedrive.com.");
   return domain;
 }
-export function pdClient(domain: string, token: string, fetcher: typeof fetch = fetch) {
+export type ApiResponse = {
+  method: string;
+  endpoint: string;
+  status: number | null;
+  durationMs: number;
+  response: unknown;
+};
+export function safeResponse(value: unknown, token: string): unknown {
+  if (typeof value === "string")
+    return (token ? value.split(token).join("[REDACTED]") : value).slice(0, 8000);
+  if (Array.isArray(value)) return value.slice(0, 100).map((v) => safeResponse(v, token));
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .slice(0, 100)
+        .map(([k, v]) => [
+          k,
+          /token|password|secret|authorization|cookie/i.test(k)
+            ? "[REDACTED]"
+            : safeResponse(v, token),
+        ]),
+    );
+  return value;
+}
+export function pdClient(
+  domain: string,
+  token: string,
+  fetcher: typeof fetch = fetch,
+  observe?: (event: ApiResponse) => Promise<void>,
+) {
   const host = pipedriveHost(domain);
   return async function request<T>(
     path: string,
@@ -32,6 +61,17 @@ export function pdClient(domain: string, token: string, fetcher: typeof fetch = 
   ): Promise<{ data: T; additional_data?: { next_cursor?: string | null } }> {
     if (!/^\/(?:pipelines|stages|dealFields|personFields|deals|persons)(?:[/?]|$)/.test(path))
       throw new Error("Unsupported Pipedrive endpoint");
+    const started = Date.now();
+    const record = async (status: number | null, response: unknown) => {
+      if (method !== "GET")
+        await observe?.({
+          method,
+          endpoint: `/api/v2${path}`,
+          status,
+          durationMs: Date.now() - started,
+          response: safeResponse(response, token),
+        });
+    };
     let response: Response;
     try {
       response = await fetcher(`https://${host}/api/v2${path}`, {
@@ -42,11 +82,19 @@ export function pdClient(domain: string, token: string, fetcher: typeof fetch = 
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     } catch {
+      await record(null, { error: "No response received; the remote result is unknown." });
       throw new PipedriveError(
         "Pipedrive did not respond. Check the connection.",
         method !== "GET",
       );
     }
+    let data: any;
+    try {
+      data = await response.json();
+    } catch {
+      data = { error: "Response was not valid JSON." };
+    }
+    await record(response.status, data);
     if (!response.ok) {
       const message =
         response.status === 401 || response.status === 403
@@ -54,11 +102,9 @@ export function pdClient(domain: string, token: string, fetcher: typeof fetch = 
           : response.status === 429
             ? "Pipedrive rate limit reached. Try again later."
             : `Pipedrive returned HTTP ${response.status}. Check the field mapping and account configuration.`;
-      await response.body?.cancel();
       throw new PipedriveError(message, method !== "GET" && response.status >= 500);
     }
     try {
-      const data = await response.json();
       if (data.success !== true || data.data == null) throw new Error();
       return data;
     } catch {
